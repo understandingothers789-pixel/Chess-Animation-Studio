@@ -2,6 +2,7 @@ import * as T from "three";
 import type { RenderFrame } from "../engine/frame";
 import { Resources } from "../engine/resources";
 import type { Project } from "../../core/project";
+import { ease, targetShade } from "../../core/timeline";
 import { cycleColor } from "../engine/colors";
 export class BoardSystem {
   private resources = new Resources();
@@ -9,6 +10,13 @@ export class BoardSystem {
   readonly squares: T.Mesh[] = [];
   private labels: T.Sprite[] = [];
   private rim: T.Mesh;
+  private lightSquare = new T.Color();
+  private darkSquare = new T.Color();
+  private rippleColor = new T.Color();
+  private jamColor = new T.Color();
+  private lightingColor = new T.Color();
+  private sweepColor = new T.Color();
+  private beatColor = new T.Color();
   constructor(private root: T.Group) {
     this.rim = new T.Mesh(
       new T.BoxGeometry(8.22, 8.22, 0.11),
@@ -47,6 +55,8 @@ export class BoardSystem {
       this.coordinates = p.style.coordinates;
     }
     const fx = p.boardFX;
+    this.lightSquare.set(p.style.light).multiplyScalar(shimmer);
+    this.darkSquare.set(p.style.dark).multiplyScalar(shimmer);
     (this.rim.material as T.MeshStandardMaterial).color.set(p.style.rim);
     (this.rim.material as T.MeshStandardMaterial).emissive
       .set(fx.rimColor ?? p.style.accent)
@@ -55,42 +65,61 @@ export class BoardSystem {
           ? fx.rim * (0.5 + 0.5 * Math.sin(time * fx.rimSpeed * 6.283))
           : 0,
       );
+    const ripple = e.boardRipple;
+    const front = ripple ? ripple.phase * (ripple.radius + 0.65) : 0;
+    const amplitude = ripple
+      ? ripple.strength *
+        ease(ripple.phase / 0.08) *
+        (1 - ease((ripple.phase - 0.75) / 0.25))
+      : 0;
+    if (ripple) this.rippleColor.set(ripple.color);
+    const jam = e.jam
+      ? e.jam.settings.colorStrength *
+        e.jam.envelope *
+        (0.2 + 0.8 * e.jam.pulse)
+      : 0;
+    if (jam && e.jam) this.jamColor.set(e.jam.color);
+    const lighting = fx.enabled ? fx.shimmer * 0.12 : 0;
+    if (lighting) this.lightingColor.set(fx.lightingColor ?? "#ffffff");
+    const sweep = fx.enabled ? fx.sweep : 0;
+    const sweepOrigin = ((time * fx.sweepSpeed * 12) % 20) - 10;
+    if (sweep) this.sweepColor.set(fx.sweepColor ?? "#ffffff");
+    const beat = fx.enabled && fx.beatClock ? ((time * fx.bpm) / 60) % 1 : 0;
+    const beatAmount =
+      fx.enabled && fx.beatClock
+        ? Math.exp(((-beat * (60 / fx.bpm)) / fx.beatDecay) * 4) *
+          fx.beatStrength
+        : 0;
+    if (beatAmount) this.beatColor.set(fx.beatColor);
+    const pulseColor = e.pulse
+      ? cycleColor(p.pulse.color, p.pulse.rainbow, time)
+      : null;
+    const target = e.moveAccent?.kind === "target-lock" ? e.moveAccent : null;
     for (const s of this.squares) {
       const m = s.material as T.MeshBasicMaterial;
-      m.color.set(s.userData.dark ? p.style.dark : p.style.light);
-      m.color.multiplyScalar(shimmer);
-      if (e.jam && s.userData.dark)
-        m.color.lerp(
-          new T.Color(e.jam.color),
-          e.jam.settings.colorStrength *
-            e.jam.envelope *
-            (0.2 + 0.8 * e.jam.pulse),
-        );
-      if (fx.enabled)
-        m.color.lerp(
-          new T.Color(fx.lightingColor ?? "#ffffff"),
-          fx.shimmer * 0.12,
-        );
-      if (fx.enabled && fx.sweep) {
-        const wave = Math.exp(
-          -Math.pow(
-            (s.position.x +
-              s.position.y * 0.4 -
-              (((time * fx.sweepSpeed * 12) % 20) - 10)) /
-              1.8,
-            2,
-          ),
-        );
-        m.color.lerp(new T.Color(fx.sweepColor ?? "#ffffff"), wave * fx.sweep);
+      const dark: boolean = s.userData.dark;
+      const { x, y } = s.position;
+      m.color.copy(dark ? this.darkSquare : this.lightSquare);
+      if (dark && jam) m.color.lerp(this.jamColor, jam);
+      if (lighting) m.color.lerp(this.lightingColor, lighting);
+      if (sweep) {
+        const offset = (x + y * 0.4 - sweepOrigin) / 1.8;
+        m.color.lerp(this.sweepColor, Math.exp(-offset * offset) * sweep);
       }
-      if (s.userData.dark && fx.enabled && fx.beatClock) {
-        const beat = ((time * fx.bpm) / 60) % 1,
-          level = Math.exp(((-beat * (60 / fx.bpm)) / fx.beatDecay) * 4);
-        m.color.lerp(new T.Color(fx.beatColor), level * fx.beatStrength);
+      if (dark && beatAmount) m.color.lerp(this.beatColor, beatAmount);
+      if (dark && pulseColor) m.color.lerp(pulseColor, e.pulse);
+      if (ripple && amplitude > 0) {
+        const dx = x - ripple.x,
+          dy = y - ripple.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        const offset = distance - front;
+        const wave = 1 - ease(offset < 0 ? -offset / 0.96 : offset / 0.72);
+        if (wave > 0) {
+          const edge = 1 - ease((distance - ripple.radius + 0.45) / 0.45);
+          m.color.lerp(this.rippleColor, wave * edge * amplitude);
+        }
       }
-
-      if (s.userData.dark)
-        m.color.lerp(cycleColor(p.pulse.color, p.pulse.rainbow, time), e.pulse);
+      if (target) m.color.multiplyScalar(targetShade(target, x, y));
     }
   }
   private rebuildCoordinates(p: Project) {

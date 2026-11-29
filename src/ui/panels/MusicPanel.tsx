@@ -23,8 +23,8 @@ import {
   type Effect,
 } from "../../core/project";
 import { selectLine } from "../../core/chess";
-import { align, syncMarkers } from "../../core/audio";
-import { badge, segments } from "../../core/timeline";
+import { align, syncMarkers, type SyncMode } from "../../core/audio";
+import { badge, duration, segments } from "../../core/timeline";
 import {
   Section,
   Range,
@@ -41,16 +41,14 @@ import type { PanelProps } from "./types";
 export function MusicPanel(q: PanelProps) {
   const p = q.project,
     edit = q.edit;
-  const [preview, setPreview] = useState<{
-      project: Project;
-      source: Project;
-      aligned: number;
-      skipped: number;
-    } | null>(null),
-    [mode, setMode] = useState<
-      "all" | "alternate" | "fourth" | "accents" | "strong"
-    >("strong"),
+  const [preview, setPreview] = useState<
+      (ReturnType<typeof align> & { source: Project }) | null
+    >(null),
+    [mode, setMode] = useState<SyncMode>("strong"),
+    [flexibility, setFlexibility] = useState("0.5"),
+    [previewPage, setPreviewPage] = useState(0),
     [soundId, setSoundId] = useState("");
+  const rowsPerPage = 12;
   const changeMusic = (key: keyof Project["music"], value: unknown) =>
     edit("Music " + key, (p) => {
       (p.music as any)[key] = value;
@@ -241,21 +239,104 @@ export function MusicPanel(q: PanelProps) {
             ["fourth", "Every fourth marker"],
             ["accents", "Strong accents only"],
           ]}
-          onChange={setMode}
+          onChange={(value) => {
+            setMode(value);
+            setPreview(null);
+          }}
+        />
+        <Select
+          label="Timing flexibility"
+          value={flexibility}
+          options={[
+            ["0.25", "25% · keep the original pace"],
+            ["0.5", "50% · balanced"],
+            ["Infinity", "Wide · use the full timing range"],
+          ]}
+          onChange={(value) => {
+            setFlexibility(value);
+            setPreview(null);
+          }}
         />
         <button
           className="wide"
-          onClick={() => setPreview({ ...align(p, mode), source: p })}
+          disabled={!p.moves.length || !activeBeats(p).length}
+          onClick={() => {
+            setPreview({
+              ...align(p, mode, 0.5, 5, Number(flexibility)),
+              source: p,
+            });
+            setPreviewPage(0);
+          }}
         >
           Preview timing arrangement
         </button>
         {preview?.source === p && (
           <div className="notice">
             <p>
-              {preview.aligned} landings aligned; {preview.skipped} locked or
-              unmatched moves left alone.
+              {preview.aligned} landings matched ·{" "}
+              {preview.rows.filter((row) => row.status === "locked").length}{" "}
+              locked ·{" "}
+              {preview.rows.filter((row) => row.status === "unmatched").length}{" "}
+              without a hit
             </p>
-            <p>Duration: {segments(preview.project).at(-1)?.end.toFixed(2)}s</p>
+            {preview.rows.some((row) => row.status === "pin conflict") && (
+              <p role="status">
+                Some saved pins can’t be reached. Review the rows marked Pin
+                conflict before applying.
+              </p>
+            )}
+            <p>
+              Duration {duration(p).toFixed(2)}s →{" "}
+              {duration(preview.project).toFixed(2)}s
+            </p>
+            <details>
+              <summary>Review proposed landings</summary>
+              <ul className="sync-landing-list">
+                {preview.rows
+                  .slice(
+                    previewPage * rowsPerPage,
+                    (previewPage + 1) * rowsPerPage,
+                  )
+                  .map((row, index) => (
+                    <li key={row.id}>
+                      <strong>
+                        {previewPage * rowsPerPage + index + 1}. {row.san}
+                      </strong>{" "}
+                      <span>
+                        {row.before.toFixed(2)}s → {row.time.toFixed(2)}s
+                      </span>{" "}
+                      <small>
+                        {row.status === "matched" && row.beat
+                          ? describeHit(row.beat)
+                          : {
+                              locked: "Locked",
+                              unmatched: "No hit",
+                              "pin conflict": "Pin conflict",
+                              matched: "Matched",
+                            }[row.status]}
+                      </small>
+                    </li>
+                  ))}
+              </ul>
+              {preview.rows.length > rowsPerPage && (
+                <div className="button-row">
+                  <button
+                    disabled={!previewPage}
+                    onClick={() => setPreviewPage(previewPage - 1)}
+                  >
+                    Previous moves
+                  </button>
+                  <button
+                    disabled={
+                      (previewPage + 1) * rowsPerPage >= preview.rows.length
+                    }
+                    onClick={() => setPreviewPage(previewPage + 1)}
+                  >
+                    Next moves
+                  </button>
+                </div>
+              )}
+            </details>
             <div className="button-row">
               <button
                 onClick={() => {
@@ -270,8 +351,9 @@ export function MusicPanel(q: PanelProps) {
           </div>
         )}
         <p className="hint">
-          Uses 0.5–5 second move durations. Locked moves and existing beat
-          assignments are preserved.
+          Automatic matches use 0.5–5 second moves. Lower flexibility keeps each
+          move closer to its current duration. Existing beat assignments stay in
+          place.
         </p>
       </Section>
       <Section title="Beat markers">

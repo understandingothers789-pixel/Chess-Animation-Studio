@@ -4,7 +4,7 @@ import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { sample } from "../src/core/chess";
-import { uid } from "../src/core/project";
+import { presets, uid } from "../src/core/project";
 import { spawn } from "node:child_process";
 const port = "5196",
   origin = `http://127.0.0.1:${port}`;
@@ -145,7 +145,7 @@ try {
   const descriptions = await options.evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute("title")),
   );
-  assert.equal(descriptions.length, 11);
+  assert.equal(descriptions.length, presets.length);
   assert.ok(descriptions.every((description) => !!description?.trim()));
   const original = JSON.stringify(await state());
   await page

@@ -1,8 +1,10 @@
+import { presetLabels } from "./presets/catalog";
 import { animationPreset } from "../core/animationPresets";
 import { channelNames } from "./keyframes/KeyframePanel";
 import { useState } from "react";
 import {
   camera,
+  afterimageDefaults,
   type Project,
   type Effect,
   type Channel,
@@ -46,6 +48,13 @@ export function EffectPicker({
     "3D piece flip": "Movement",
     "Starting-square meme": "Starting-square meme",
     "After-effect rebound": "After effect",
+    "Board ripple": "After effect",
+    "Impact streaks": "After effect",
+    "Target lock": "After effect",
+    "Threat Reveal": "After effect",
+    "Piece Afterimages": "Piece Afterimages",
+    [presetLabels.feint]: "Movement",
+    [presetLabels.sidewind]: "Movement",
     "After effect": "After effect",
     "Soft hop": "Movement",
     Movement: "Movement",
@@ -103,6 +112,57 @@ export function EffectPicker({
           e,
           applyPresetEffect(e, animationPreset("hop"), p.format),
         ),
+    },
+    ...(["feint", "sidewind"] as const).map((preset) => ({
+      name: presetLabels[preset],
+      tab: "move",
+      add: (e: Effect) =>
+        Object.assign(
+          e,
+          applyPresetEffect(e, animationPreset(preset), p.format),
+        ),
+    })),
+    {
+      name: "Board ripple",
+      tab: "move",
+      add: (e: Effect) => {
+        e.after.kind = "board-ripple";
+      },
+    },
+    {
+      name: "Impact streaks",
+      tab: "move",
+      description: "Sends a quick burst of lines out from the landing square.",
+      add: (e: Effect) => {
+        e.after.kind = "impact-streaks";
+      },
+    },
+    {
+      name: "Target lock",
+      tab: "move",
+      description: "Frames the landing square and dims the rest of the board.",
+      add: (e: Effect) => {
+        e.after.kind = "target-lock";
+      },
+    },
+    {
+      name: "Threat Reveal",
+      tab: "move",
+      description:
+        "Reveals opened attack lines and outlines the targets of a fork.",
+      add: (e: Effect) => {
+        if (e.after.kind === "none") e.after.duration = 0.75;
+        e.after.kind = "threat-reveal";
+      },
+    },
+    {
+      name: "Piece Afterimages",
+      tab: "effects",
+      description:
+        "Fading silhouettes follow the piece’s position and rotation before it lands.",
+      add: (e: Effect) => {
+        e.afterimages ??= { ...afterimageDefaults };
+      },
     },
     {
       name: "Beat zoom",
@@ -173,6 +233,14 @@ export function EffectPicker({
       },
     },
     {
+      name: "Piece Afterimages",
+      tab: "effects",
+      on: !!move.effect.afterimages,
+      reset: (e: Effect) => {
+        delete e.afterimages;
+      },
+    },
+    {
       name: "Beat zoom",
       tab: "effects",
       on: move.effect.jam.enabled,
@@ -237,10 +305,11 @@ export function EffectPicker({
               <button
                 key={v.name}
                 aria-label={v.name}
+                title={v.description}
                 aria-description={
                   v.sculpted
                     ? "Uses sculpted artwork for the whole board."
-                    : undefined
+                    : v.description
                 }
                 onClick={() => {
                   if (v.add) change("Add " + v.name, v.add, v.sculpted);

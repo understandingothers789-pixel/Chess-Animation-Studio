@@ -653,6 +653,17 @@ export function ShotInspector({
               })
             }
           />
+          {cam && s.kind === "move-range" && (
+            <Toggle
+              label="Keep shot camera fixed"
+              checked={s.fixedCamera ?? false}
+              onChange={(v) =>
+                change("Keep shot camera fixed", (shot) => {
+                  shot.fixedCamera = v;
+                })
+              }
+            />
+          )}
           {cam &&
             cam.mode !== "full" &&
             (

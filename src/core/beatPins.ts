@@ -1,6 +1,7 @@
 import { activeBeats } from "./beatMarkers";
 import type { Effect, Project } from "./project";
 import {
+  afterEffectOrigin,
   afterEffectWindow,
   moveHold,
   moveLead,
@@ -27,9 +28,56 @@ export function beatEventTime(
   const finish = depart + e.duration;
   if (event === "landing") return land;
   if (event === "capture") return depart + e.duration * e.capture.impact;
-  if (event === "after") return afterEffectWindow(e, { finish })?.start;
+  if (event === "after") return afterEffectWindow(e, { land, finish })?.start;
   const start = spotlightStart(e, { land, finish });
   return spotlightPeaks(p, e, start)[0]?.time;
+}
+
+export function resolveMoveBeatPins(
+  old: Effect,
+  depart: number,
+  byId: ReadonlyMap<string, number>,
+) {
+  let e = old;
+  const landing = byId.get(old.landingBeat ?? "");
+  const duration =
+    landing === undefined ? old.duration : (landing - depart) / old.landing;
+  if (
+    !old.locked &&
+    duration >= 0.2 &&
+    duration <= 30 &&
+    Math.abs(duration - old.duration) > 1e-8
+  )
+    e = { ...e, duration };
+  const contact = byId.get(old.capture.beat ?? "");
+  const impact =
+    contact === undefined
+      ? old.capture.impact
+      : (contact - depart) / e.duration;
+  if (
+    !old.locked &&
+    impact >= 0.2 &&
+    impact <= 0.95 &&
+    Math.abs(impact - old.capture.impact) > 1e-8
+  )
+    e = { ...e, capture: { ...e.capture, impact, exitAt: impact } };
+  const after = byId.get(old.after.beat ?? "");
+  const delay =
+    after === undefined
+      ? old.after.delay
+      : after -
+        afterEffectOrigin(e, {
+          land: depart + e.duration * e.landing,
+          finish: depart + e.duration,
+        });
+  if (
+    !old.locked &&
+    delay >= 0 &&
+    delay <= 3 &&
+    Math.abs(delay - old.after.delay) > 1e-8
+  )
+    e = { ...e, after: { ...e.after, delay } };
+  return e;
 }
 
 export function reconcileBeatPins(p: Project): Project {
@@ -41,39 +89,7 @@ export function reconcileBeatPins(p: Project): Project {
     const next = moves.map((move) => {
       const old = move.effect;
       const depart = cursor + moveLead(old);
-      let e = old;
-      const landing = byId.get(old.landingBeat ?? "");
-      const duration =
-        landing === undefined ? old.duration : (landing - depart) / old.landing;
-      if (
-        !old.locked &&
-        duration >= 0.2 &&
-        duration <= 30 &&
-        Math.abs(duration - old.duration) > 1e-8
-      )
-        e = { ...e, duration };
-      const contact = byId.get(old.capture.beat ?? "");
-      const impact =
-        contact === undefined
-          ? old.capture.impact
-          : (contact - depart) / e.duration;
-      if (
-        !old.locked &&
-        impact >= 0.2 &&
-        impact <= 0.95 &&
-        Math.abs(impact - old.capture.impact) > 1e-8
-      )
-        e = { ...e, capture: { ...e.capture, impact, exitAt: impact } };
-      const after = byId.get(old.after.beat ?? "");
-      const delay =
-        after === undefined ? old.after.delay : after - depart - e.duration;
-      if (
-        !old.locked &&
-        delay >= 0 &&
-        delay <= 3 &&
-        Math.abs(delay - old.after.delay) > 1e-8
-      )
-        e = { ...e, after: { ...e.after, delay } };
+      const e = resolveMoveBeatPins(old, depart, byId);
       cursor = depart + e.duration + moveHold(e);
       if (e === old) return move;
       changed = true;

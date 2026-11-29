@@ -1,7 +1,8 @@
 import { firstMatchingIndex } from "./sorted";
-import { activeBeats, beatStrength } from "./beatMarkers";
-import { moveHold, moveLead } from "./timeline";
-import { type Project } from "./project";
+import { activeBeats, beatStrength, type Beat } from "./beatMarkers";
+import { resolveMoveBeatPins } from "./beatPins";
+import { afterEffectOrigin, moveHold, moveLead, segments } from "./timeline";
+import { type Effect, type Project } from "./project";
 export { analyze } from "./musicAnalysis";
 export function musicAt(p: Project, time: number) {
   return p.music.trimStart + time - p.music.offset;
@@ -67,67 +68,167 @@ export function syncMarkers(p: Project) {
     ),
   };
 }
+export type SyncMode = "all" | "alternate" | "fourth" | "accents" | "strong";
+
+type AlignmentStep = {
+  effect: Effect;
+  time: number;
+  status: "matched" | "locked" | "unmatched" | "pin conflict";
+  beat?: Beat;
+};
+
+type Arrangement = {
+  end: number;
+  cost: number;
+  conflicts: number;
+  step?: AlignmentStep;
+  previous?: Arrangement;
+};
+
 export function align(
   p: Project,
-  mode: "all" | "alternate" | "fourth" | "accents" | "strong" = "all",
+  mode: SyncMode = "all",
   min = 0.5,
   max = 5,
-): { project: Project; aligned: number; skipped: number } {
-  const next = structuredClone(p);
-  const beats = activeBeats(p)
-    .filter((b) => mode !== "accents" || b.accent)
-    .sort((a, b) => a.time - b.time)
-    .filter((_, i) =>
-      mode === "alternate"
-        ? i % 2 === 0
-        : mode === "fourth"
-          ? i % 4 === 0
-          : true,
-    );
-  const byId = new Map(beats.map((b) => [b.id, b]));
-  let aligned = 0,
-    skipped = 0,
-    at = p.lead;
-  for (const { effect: e } of next.moves) {
-    const depart = at + moveLead(e);
-    if (!e.locked) {
-      const land = depart + e.duration * e.landing;
-      const lower = depart + min * e.landing;
-      const upper = depart + max * e.landing;
-      const wanted = e.landingBeat ? byId.get(e.landingBeat) : undefined;
-      let beat =
-        wanted && wanted.time >= lower && wanted.time <= upper
-          ? wanted
-          : undefined;
-      if (!beat && !e.landingBeat) {
-        let lo = 0,
-          hi = beats.length;
-        while (lo < hi) {
-          const mid = Math.floor((lo + hi) / 2);
-          if (beats[mid].time < lower) lo = mid + 1;
-          else hi = mid;
-        }
-        let best = Infinity;
-        for (let i = lo; i < beats.length && beats[i].time <= upper; i++) {
-          const candidate = beats[i];
-          const score =
-            Math.abs(candidate.time - land) -
-            (mode === "strong" ? beatStrength(candidate) * 0.46 : 0);
-          if (score < best) {
-            beat = candidate;
-            best = score;
-          }
-        }
+  flexibility = Infinity,
+) {
+  const active = activeBeats(syncMarkers(p)).sort((a, b) => a.time - b.time);
+  const byId = new Map(active.map((beat) => [beat.id, beat]));
+  const times = new Map(active.map((beat) => [beat.id, beat.time]));
+  const reserved = new Set(
+    p.moves.flatMap(({ effect }) =>
+      effect.landingBeat ? [effect.landingBeat] : [],
+    ),
+  );
+  const candidates = active.filter(
+    (beat, i) =>
+      !reserved.has(beat.id) &&
+      (mode !== "accents" || beat.accent) &&
+      (mode !== "alternate" || i % 2 === 0) &&
+      (mode !== "fourth" || i % 4 === 0),
+  );
+  const original = segments(p);
+  let beam: Arrangement[] = [{ end: p.lead, cost: 0, conflicts: 0 }];
+
+  // Keeping several partial arrangements lets a later hit influence an earlier move.
+  for (const [i, { effect }] of p.moves.entries()) {
+    const paths: Arrangement[] = [];
+    for (const state of beam) {
+      const depart = state.end + moveLead(effect);
+      const target = depart + effect.duration * effect.landing;
+      const append = (beat?: Beat, hitCost = 0) => {
+        const resolved = resolveMoveBeatPins(
+          beat ? { ...effect, landingBeat: beat.id } : effect,
+          depart,
+          times,
+        );
+        const time = depart + resolved.duration * resolved.landing;
+        const end = depart + resolved.duration + moveHold(resolved);
+        const misses = (id: string | null | undefined, at: number) =>
+          !!id &&
+          (times.get(id) === undefined || Math.abs(times.get(id)! - at) > 1e-6);
+        const landingMiss = misses(resolved.landingBeat, time);
+        const conflict =
+          landingMiss ||
+          misses(
+            resolved.capture.beat,
+            depart + resolved.duration * resolved.capture.impact,
+          ) ||
+          misses(
+            resolved.after.beat,
+            afterEffectOrigin(resolved, {
+              land: time,
+              finish: depart + resolved.duration,
+            }) + resolved.after.delay,
+          );
+        const status = conflict
+          ? "pin conflict"
+          : resolved.locked
+            ? "locked"
+            : resolved.landingBeat
+              ? "matched"
+              : "unmatched";
+        paths.push({
+          end,
+          cost: state.cost + hitCost + Math.abs(end - original[i].end) * 0.06,
+          conflicts: state.conflicts + Number(conflict),
+          previous: state,
+          step: {
+            effect: resolved,
+            time,
+            status,
+            beat: byId.get(resolved.landingBeat ?? ""),
+          },
+        });
+      };
+      if (effect.locked || effect.landingBeat) {
+        append();
+        continue;
       }
-      if (beat) {
-        e.duration = (beat.time - depart) / e.landing;
-        e.landingBeat = beat.id;
-        aligned++;
-      } else skipped++;
-    } else skipped++;
-    at = depart + e.duration + moveHold(e);
+
+      append(undefined, 0.85);
+      const lower =
+        depart +
+        Math.max(min, effect.duration * (1 - flexibility)) * effect.landing;
+      const upper =
+        depart +
+        Math.min(max, effect.duration * (1 + flexibility)) * effect.landing;
+      const first = firstMatchingIndex(
+        candidates,
+        (beat) => beat.time >= lower,
+      );
+      for (
+        let j = first;
+        j < candidates.length && candidates[j].time <= upper;
+        j++
+      ) {
+        const beat = candidates[j];
+        const cost =
+          Math.abs(beat.time - target) -
+          (mode === "strong" ? beatStrength(beat) * 0.46 : 0);
+        append(beat, cost);
+      }
+    }
+    paths.sort((a, b) => a.conflicts - b.conflicts || a.cost - b.cost);
+    const endings = new Set<number>();
+    beam = [];
+    for (const path of paths) {
+      const millisecond = Math.round(path.end * 1000);
+      if (endings.has(millisecond)) continue;
+      endings.add(millisecond);
+      beam.push(path);
+      if (beam.length === 10) break;
+    }
   }
-  return { project: next, aligned, skipped };
+
+  const steps: AlignmentStep[] = [];
+  for (
+    let path: Arrangement | undefined = beam[0];
+    path?.step;
+    path = path.previous
+  )
+    steps.push(path.step);
+  steps.reverse();
+  const project = structuredClone(syncMarkers(p));
+  const rows = steps.map(({ effect, time, status, beat }, i) => {
+    const move = project.moves[i];
+    if (
+      move.autoPreset &&
+      JSON.stringify(effect) !== JSON.stringify(move.effect)
+    )
+      delete move.autoPreset;
+    move.effect = structuredClone(effect);
+    return {
+      id: move.id,
+      san: move.san,
+      status,
+      time,
+      before: original[i].land,
+      beat,
+    };
+  });
+  const aligned = steps.filter((step) => step.status === "matched").length;
+  return { project, aligned, skipped: rows.length - aligned, rows };
 }
 export function landingDuration(
   effect: Project["moves"][number]["effect"],

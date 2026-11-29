@@ -696,6 +696,7 @@ export function App() {
   }, [p, time, playing, previewAssets, mode]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (document.querySelector(".template-panel[open]")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         save(false);
@@ -2307,6 +2308,9 @@ export function App() {
           {mode === "storyboard" ? (
             <StoryTimeline
               playShot={previewStoryShot}
+              assets={previewAssets}
+              audio={audio.current}
+              fps={fps}
               pause={stop}
               p={p}
               edit={storyEdit}

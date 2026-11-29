@@ -15,6 +15,8 @@ import {
 } from "../../core/storyboard";
 import { clock } from "../controls";
 import { TemplatePanel } from "./TemplatePanel";
+import { BeatPlanner } from "./BeatPlanner";
+import type { AudioPlayer } from "../audio";
 export function StoryTimeline({
   p,
   edit,
@@ -31,6 +33,9 @@ export function StoryTimeline({
   playing,
   pause,
   playShot,
+  assets,
+  audio,
+  fps,
 }: {
   playShot: (id: string) => void;
   p: Project;
@@ -47,10 +52,14 @@ export function StoryTimeline({
   graphicsRevision: number;
   playing: boolean;
   pause: () => void;
+  assets: Record<string, string>;
+  audio: AudioPlayer | null;
+  fps: number;
 }) {
   const c = compileStoryboard(p),
     [dragging, setDragging] = useState<string | null>(null),
     [over, setOver] = useState<string | null>(null),
+    [planner, setPlanner] = useState(false),
     [templates, setTemplates] = useState(false),
     [overview, setOverview] = useState(false);
   const action = (name: string, fn: (p: Project) => void) => {
@@ -137,6 +146,19 @@ export function StoryTimeline({
           Story templates
         </button>
         <button
+          disabled={
+            !c.shots.some(
+              (entry) => entry.shot.kind === "move-range" && !entry.issue,
+            )
+          }
+          onClick={() => {
+            pause();
+            setPlanner(true);
+          }}
+        >
+          Beat planner
+        </button>
+        <button
           className="primary"
           disabled={!c.shots.length || !!c.issues.length}
           onClick={exportStory}
@@ -177,6 +199,18 @@ export function StoryTimeline({
           </div>
         </div>
       )}
+      {planner && (
+        <BeatPlanner
+          p={p}
+          selected={selected}
+          edit={edit}
+          assets={assets}
+          audio={audio}
+          fps={fps}
+          close={() => setPlanner(false)}
+          report={report}
+        />
+      )}
       {templates && (
         <TemplatePanel
           p={p}
@@ -188,6 +222,9 @@ export function StoryTimeline({
           thumbnails={thumbnails}
           graphicsRevision={graphicsRevision}
           playing={playing}
+          assets={assets}
+          audio={audio}
+          fps={fps}
         />
       )}
       {!c.shots.length ? (

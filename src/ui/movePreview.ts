@@ -1,8 +1,12 @@
 import type { Effect, Project } from "../core/project";
 import { buildGame } from "../core/chess";
 import {
+  afterEffectOrigin,
+  afterEffectPreviewTime,
   afterEffectWindow,
   duration,
+  feintPeak,
+  feintWindup,
   memeWindow,
   pieceSizeProfile,
   spotlightStart,
@@ -46,6 +50,13 @@ export function moveFrameStops(project: Project, index: number) {
         : meme.start,
     });
   const effect = project.moves[index].effect;
+  if (effect.preset === "feint" && effect.overshoot > 0) {
+    const travel = segment.land - segment.depart;
+    stops.push(
+      { label: "Feint peak", time: segment.depart + travel * feintPeak },
+      { label: "Commit", time: segment.depart + travel * feintWindup },
+    );
+  }
   const keys = effect.keys.scale ?? [];
   const keyPeak = keys
     .slice()
@@ -72,7 +83,10 @@ export function moveFrameStops(project: Project, index: number) {
   const after = afterEffectWindow(effect, segment);
   if (after)
     stops.push(
-      { label: "After-effect peak", time: (after.start + after.end) / 2 },
+      {
+        label: "After-effect peak",
+        time: afterEffectPreviewTime(after),
+      },
       { label: "After-effect end", time: after.end },
     );
   return stops.sort((a, b) => a.time - b.time);
@@ -178,8 +192,8 @@ export function moveBeatEvents(p: Project, index: number) {
       name: "After-effect start",
       time: after.start,
       beat: e.after.beat,
-      min: s.finish,
-      max: s.finish + 3,
+      min: afterEffectOrigin(e, s),
+      max: afterEffectOrigin(e, s) + 3,
     });
   return events;
 }
@@ -224,7 +238,10 @@ export function alignMoveEvent(
       if (next.jam.rhythm === "alternate") next.jam.rhythm = "punch";
       break;
     case "after":
-      next.after.delay = Math.max(0, Math.min(3, time - s.finish));
+      next.after.delay = Math.max(
+        0,
+        Math.min(3, time - afterEffectOrigin(old, s)),
+      );
       next.after.beat = beat;
       break;
   }

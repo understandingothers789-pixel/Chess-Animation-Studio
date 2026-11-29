@@ -4,6 +4,9 @@ import { firstMatchingIndex } from "./sorted";
 import { beatInMusic } from "./beatMarkers";
 import {
   camera,
+  boardRippleDefaults,
+  moveAccentDefaults,
+  threatRevealColor,
   type Project,
   type Effect,
   type Format,
@@ -11,6 +14,7 @@ import {
   type Channel,
 } from "./project";
 import { buildGame, xy, type Game, type Piece } from "./chess";
+import { moveThreats, maxThreatTargets, type Threat } from "./threats";
 export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const stepFrame = (time: number, fps: number, direction: -1 | 1) =>
   (direction === 1
@@ -58,12 +62,83 @@ export function sway(u: number, cycles = 1) {
   if (t < 0.75) return mix(1, -1, ease((t - 0.25) * 2));
   return mix(-1, 0, ease((t - 0.75) * 4));
 }
-function movementTravel(e: Effect, u: number) {
-  const phase = clamp(u / e.landing);
+function rampStart(phase: number, ramp: number) {
+  return phase < ramp ? (phase * phase) / (2 * ramp) : phase - ramp / 2;
+}
+
+// Short acceleration into an ease-out keeps the first frame continuous.
+function easedTravel(e: Effect, phase: number) {
+  if (
+    e.motionStyle !== "polished" ||
+    (e.easing !== "ease-out" && e.easing !== "soft")
+  )
+    return ease(phase, e.easing);
+  const ramp = e.easing === "soft" ? 0.16 : 0.06;
+  return ease(rampStart(phase, ramp) / (1 - ramp / 2), e.easing);
+}
+
+function easedTurn(phase: number) {
+  const ramp = 0.08;
+  const firstHalf = rampStart(Math.min(phase, 1 - phase), ramp) / (1 - ramp);
+  return phase <= 0.5 ? firstHalf : 1 - firstHalf;
+}
+
+export const feintWindup = 0.3;
+export const feintPeak = feintWindup * 0.46;
+
+function travelPhase(e: Effect, phase: number) {
+  return e.preset === "feint" && e.overshoot > 0
+    ? clamp((phase - feintWindup) / (1 - feintWindup))
+    : phase;
+}
+
+function movementTravel(e: Effect, phase: number, distance: number) {
+  if (e.preset === "feint") {
+    if (phase < feintWindup && e.overshoot > 0)
+      return (
+        Math.min(e.overshoot, 0.48 / distance) *
+        motionArc(phase / feintWindup, feintPeak / feintWindup)
+      );
+    return easedTravel(e, travelPhase(e, phase));
+  }
+  if (e.overshoot === 0) return easedTravel(e, phase);
   return (
-    ease(phase, e.easing) +
+    easedTravel(e, phase) +
     e.overshoot * Math.sin(Math.PI * phase) * Math.sin(Math.PI * 2 * phase)
   );
+}
+
+function pathBend(e: Effect, progress: number) {
+  if (e.path === 0) return 0;
+  const t = clamp(progress);
+  const arc = e.path * Math.sin(Math.PI * t);
+  return e.preset === "sidewind" ? arc * Math.sin(2 * Math.PI * t) : arc;
+}
+
+function motionArc(phase: number, peak: number) {
+  return phase < peak
+    ? ease(phase / peak)
+    : 1 - ease((phase - peak) / (1 - peak));
+}
+
+function movementSway(e: Effect, u: number, phase: number, travel: number) {
+  if (e.sway === 0) return 0;
+  if (e.motionStyle !== "polished") return e.sway * sway(u, e.cycles);
+  if (e.preset === "feint" || e.preset === "sidewind") {
+    if (e.preset === "feint" && e.overshoot > 0 && phase < feintWindup)
+      return (
+        -0.4 * e.sway * motionArc(phase / feintWindup, feintPeak / feintWindup)
+      );
+    const progress = e.preset === "feint" ? travelPhase(e, phase) : travel;
+    const direction = e.preset === "sidewind" && e.path < 0 ? -1 : 1;
+    return (
+      direction *
+      e.sway *
+      sway(progress, e.cycles) *
+      (1 - ease((progress - 0.85) / 0.15))
+    );
+  }
+  return e.sway * sway(u, e.cycles) * (1 - ease((u - 0.86) / 0.14));
 }
 
 export function pieceSizeProfile(e: Effect) {
@@ -222,6 +297,24 @@ export interface BeatSpotlight {
   clock: "markers" | "bpm";
   settings: Effect["jam"];
 }
+export type MoveAccent = {
+  kind: keyof typeof moveAccentDefaults;
+  x: number;
+  y: number;
+  phase: number;
+  opacity: number;
+  color: string;
+  spread: number;
+};
+
+export function targetShade(accent: MoveAccent | null, x: number, y: number) {
+  if (accent?.kind !== "target-lock") return 1;
+  const distance = Math.max(Math.abs(x - accent.x), Math.abs(y - accent.y));
+  return (
+    1 - 0.7 * accent.opacity * ease((distance - accent.spread * 0.44) / 0.8)
+  );
+}
+
 export interface Frame {
   time: number;
   dust: CaptureDust[];
@@ -248,6 +341,22 @@ export interface Frame {
   badge: string | null;
   badgePosition: [number, number] | null;
   pulse: number;
+  moveAccent: MoveAccent | null;
+  threatReveal: {
+    threats: Threat[];
+    phase: number;
+    opacity: number;
+    color: string;
+  } | null;
+  afterimages: Visual[];
+  boardRipple: {
+    x: number;
+    y: number;
+    phase: number;
+    radius: number;
+    color: string;
+    strength: number;
+  } | null;
 }
 function cameraTarget(p: Project, g: Game, i: number, f: Format, end = false) {
   const s = g.steps[i],
@@ -295,6 +404,92 @@ function cameraTarget(p: Project, g: Game, i: number, f: Format, end = false) {
     rotation: c.rotation,
   };
 }
+function sampleMover(
+  v: Visual,
+  e: Effect,
+  u: number,
+  a: number[],
+  b: number[],
+  captured: boolean,
+) {
+  let glow = 0,
+    impact = 0;
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    len = Math.hypot(dx, dy) || 1;
+  const polished = e.motionStyle === "polished";
+  const phase = clamp(u / e.landing),
+    liftPhase = travelPhase(e, phase),
+    travel = easedTravel(e, liftPhase),
+    t = curve(e.keys.travel, u, movementTravel(e, phase, len));
+  const bend = pathBend(e, t);
+  v.x = curve(e.keys.x, u, mix(a[0], b[0], t) - (dy / len) * bend);
+  v.y = curve(e.keys.y, u, mix(a[1], b[1], t) + (dx / len) * bend);
+  v.z = curve(
+    e.keys.z,
+    u,
+    e.hop *
+      (polished
+        ? motionArc(liftPhase, e.preset === "hop" ? 0.43 : 0.5)
+        : Math.sin(Math.PI * clamp(travel))) *
+      e.intensity,
+  );
+  const spinTime = phase;
+  const turn = polished ? easedTurn(spinTime) : spinTime;
+  const spinEase =
+    e.preset === "flip"
+      ? turn +
+        ((polished ? 0.48 : 0.72) * Math.sin(2 * Math.PI * turn)) /
+          (2 * Math.PI)
+      : e.preset === "somersault"
+        ? ease((spinTime - (1 - e.turnSpan) / 2) / e.turnSpan)
+        : ease(spinTime);
+  const settle = polished ? Math.min(e.settle, 1 - e.landing) : e.settle;
+  const degrees = mix(
+    e.rotation * spinEase,
+    Math.round(e.rotation / 360) * 360,
+    ease((u - e.landing) / settle),
+  );
+  const lean = movementSway(e, u, phase, t);
+  for (const axis of ["x", "y", "z"] as const) {
+    const ch = ("r" + axis) as "rx" | "ry" | "rz";
+    v[ch] =
+      (curve(
+        e.keys[ch],
+        u,
+        (e.axis === axis ? degrees : 0) + (axis === "z" ? lean : 0),
+      ) *
+        Math.PI) /
+      180;
+  }
+  let growth = polished
+    ? motionArc(phase, e.peak)
+    : Math.sin(Math.PI * clamp(u / (e.peak * 2)));
+  if (
+    e.preset === "capture" ||
+    e.preset === "finale" ||
+    (polished && captured && e.preset === "flip")
+  ) {
+    const age = u - e.capture.impact;
+    const attack = clamp((age + e.capture.expansion) / e.capture.expansion);
+    const release = polished
+      ? Math.min(e.capture.returnTime, 1 - e.capture.impact)
+      : e.capture.returnTime;
+    growth =
+      age < 0 ? (polished ? ease(attack) : attack) : 1 - ease(age / release);
+    glow = Math.max(0, growth) * e.capture.glow * e.intensity;
+    const burst = 1 - Math.abs(age) / 0.13;
+    impact = polished
+      ? ease(burst) * (1 - ease((u - 0.96) / 0.04))
+      : Math.max(0, burst);
+  }
+  const baseSize = e.keys.scale?.length ? 1 : pieceSize(e, u, growth);
+  v.scale = clamp(curve(e.keys.scale, u, baseSize), 0.05, 4);
+  v.opacity = clamp(curve(e.keys.opacity, u, 1));
+
+  return { dx, dy, len, t, travel, glow, impact };
+}
+
 export function evaluate(
   p: Project,
   time: number,
@@ -314,126 +509,202 @@ export function evaluate(
     step = g.steps[index],
     initial = !step || time < p.lead,
     e = initial ? null : step.move.effect,
-    u = e ? clamp((time - seg.depart) / e.duration) : 0;
-  let pieces: Visual[] = (initial ? g.initial : step.before).map((v) => ({
-    ...v,
-    x: xy(v.square)[0],
-    y: xy(v.square)[1],
-    z: 0,
-    rx: 0,
-    ry: 0,
-    rz: 0,
-    scale: 1,
-    opacity: 1,
-    moving: false,
-  }));
+    u = e
+      ? time >= seg.finish
+        ? 1
+        : clamp((time - seg.depart) / e.duration)
+      : 0;
+  const resting = u >= 1;
+  const pieces: Visual[] = (
+    initial ? g.initial : resting ? step.after : step.before
+  ).map((v) => {
+    const [x, y] = xy(v.square);
+    return {
+      ...v,
+      x,
+      y,
+      z: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      scale: 1,
+      opacity: 1,
+      moving: false,
+    };
+  });
   let trail: [number, number][] = [],
     glow = 0,
     impact = 0,
     shown: string | null = null,
     anchor: [number, number] | null = null;
   let afterPulse = 0;
+  let boardRipple: Frame["boardRipple"] = null;
+  let moveAccent: MoveAccent | null = null;
+  let threatReveal: Frame["threatReveal"] = null;
+  const afterimages: Visual[] = [];
   if (e && step) {
-    const followup = afterEffectWindow(e, seg);
-    if (followup && time > followup.start && time < followup.end) {
-      const phase = (time - followup.start) / e.after.duration;
-      afterPulse = Math.sin(Math.PI * phase) ** 2 * e.after.strength;
+    const followup = e.after.strength > 0 ? afterEffectWindow(e, seg) : null;
+    // Shot trims and beat pins can put a playhead within rounding error of a cue.
+    if (followup && time >= followup.start - 1e-8 && time < followup.end) {
+      const phase = clamp((time - followup.start) / e.after.duration);
+      if (followup.kind === "board-ripple" && phase > 0) {
+        const [x, y] = xy(step.to);
+        boardRipple = {
+          x,
+          y,
+          phase,
+          radius: e.after.rippleRadius ?? boardRippleDefaults.radius,
+          color: e.after.rippleColor ?? boardRippleDefaults.color,
+          strength: e.after.strength,
+        };
+      }
+      if (
+        followup.kind === "impact-streaks" ||
+        followup.kind === "target-lock"
+      ) {
+        const kind = followup.kind;
+        const [x, y] = xy(step.to);
+        const { color, spread } = moveAccentDefaults[kind];
+        moveAccent = {
+          kind,
+          x,
+          y,
+          phase,
+          opacity:
+            e.after.strength *
+            (kind === "impact-streaks"
+              ? (1 - phase) ** 2
+              : ease(phase / 0.15) * (1 - ease((phase - 0.65) / 0.35))),
+          color: e.after.accentColor ?? color,
+          spread: e.after.accentSpread ?? spread,
+        };
+      } else if (followup.kind === "threat-reveal") {
+        const targets = e.after.threatTargets;
+        const threats = moveThreats(step)
+          .filter((threat) => !targets || targets.includes(threat.to))
+          .slice(0, maxThreatTargets);
+        if (threats.length)
+          threatReveal = {
+            threats,
+            phase,
+            color: e.after.accentColor ?? threatRevealColor,
+            opacity:
+              e.after.strength *
+              ease(phase / 0.12) *
+              (1 - ease((phase - 0.72) / 0.28)),
+          };
+      } else if (followup.kind !== "board-ripple")
+        afterPulse =
+          (e.motionStyle === "polished"
+            ? motionArc(phase, 0.5)
+            : Math.sin(Math.PI * phase) ** 2) * e.after.strength;
     }
-    const v = pieces.find((x) => x.id === step.pieceId)!,
-      a = xy(step.from),
-      b = xy(step.to),
-      dx = b[0] - a[0],
-      dy = b[1] - a[1],
-      len = Math.hypot(dx, dy) || 1;
-    const travel = ease(u / e.landing, e.easing),
-      t = curve(e.keys.travel, u, movementTravel(e, u));
-    const bend = e.path * Math.sin(Math.PI * clamp(t));
-    v.x = curve(e.keys.x, u, mix(a[0], b[0], t) - (dy / len) * bend);
-    v.y = curve(e.keys.y, u, mix(a[1], b[1], t) + (dx / len) * bend);
-    v.z = curve(
-      e.keys.z,
-      u,
-      e.hop * Math.sin(Math.PI * clamp(travel)) * e.intensity,
-    );
-    const spinTime = clamp(u / e.landing);
-    const spinEase =
-      e.preset === "flip"
-        ? spinTime + (0.72 * Math.sin(2 * Math.PI * spinTime)) / (2 * Math.PI)
-        : e.preset === "somersault"
-          ? ease((spinTime - (1 - e.turnSpan) / 2) / e.turnSpan)
-          : ease(spinTime);
-    const degrees = mix(
-      e.rotation * spinEase,
-      Math.round(e.rotation / 360) * 360,
-      ease((u - e.landing) / e.settle),
-    );
-    for (const axis of ["x", "y", "z"] as const) {
-      const ch = ("r" + axis) as "rx" | "ry" | "rz";
-      v[ch] =
-        (curve(
-          e.keys[ch],
-          u,
-          (e.axis === axis ? degrees : 0) +
-            (axis === "z" ? e.sway * sway(u, e.cycles) : 0),
-        ) *
-          Math.PI) /
-        180;
-    }
-    let growth = Math.sin(Math.PI * clamp(u / (e.peak * 2)));
-    if (e.preset === "capture" || e.preset === "finale") {
-      growth =
-        u < e.capture.impact
-          ? clamp(
-              (u - e.capture.impact + e.capture.expansion) /
-                e.capture.expansion,
-            )
-          : 1 - ease((u - e.capture.impact) / e.capture.returnTime);
-      glow = Math.max(0, growth) * e.capture.glow * e.intensity;
-      impact = Math.max(0, 1 - Math.abs(u - e.capture.impact) / 0.13);
-    }
-    const baseSize = e.keys.scale?.length ? 1 : pieceSize(e, u, growth);
-    v.scale = clamp(curve(e.keys.scale, u, baseSize), 0.05, 4);
-    v.opacity = clamp(curve(e.keys.opacity, u, 1));
-    v.moving = u > 0 && u < 1;
-    if (step.promotion && u >= e.landing) v.type = step.promotion;
-    if (step.capturedId) {
-      const c = pieces.find((x) => x.id === step.capturedId)!;
-      const exit = clamp((u - e.capture.exitAt) / 0.12);
-      if (e.capture.exit === "dust") {
-        c.crumble = clamp(
-          (time - seg.depart - e.duration * e.capture.exitAt) /
-            Math.max(
-              0.001,
-              Math.min(
-                e.capture.dustDuration * 0.6,
-                e.duration * (1 - e.capture.exitAt),
+    const v = pieces.find((x) => x.id === step.pieceId)!;
+    const b = xy(step.to);
+    if (!resting) {
+      const a = xy(step.from);
+      const pose = sampleMover(v, e, u, a, b, !!step.capturedId);
+      const { dx, dy, len, t, travel } = pose;
+      glow = pose.glow;
+      impact = pose.impact;
+      const polished = e.motionStyle === "polished";
+      v.moving = u > 0;
+      const echoes = e.afterimages;
+      if (echoes && u > 0 && u < e.landing) {
+        const elapsed = Math.max(0, time - seg.depart);
+        const envelope = ease((seg.land - time) / echoes.fade);
+        for (let i = echoes.count; i > 0; i--) {
+          const age = i * echoes.spacing;
+          if (elapsed <= age) continue;
+          const ghost: Visual = { ...v };
+          sampleMover(
+            ghost,
+            e,
+            (elapsed - age) / e.duration,
+            a,
+            b,
+            !!step.capturedId,
+          );
+          if (
+            Math.abs(ghost.x - v.x) + Math.abs(ghost.y - v.y) < 0.025 &&
+            Math.abs(ghost.rx - v.rx) +
+              Math.abs(ghost.ry - v.ry) +
+              Math.abs(ghost.rz - v.rz) <
+              0.08
+          )
+            continue;
+          ghost.opacity *=
+            echoes.opacity *
+            envelope *
+            ease((elapsed - age) / Math.min(0.08, echoes.spacing)) *
+            (1 - (i - 1) / (echoes.count + 0.5));
+          if (ghost.opacity > 0.001) afterimages.push(ghost);
+        }
+      }
+      if (step.promotion && u >= e.landing) v.type = step.promotion;
+      if (step.capturedId) {
+        const c = pieces.find((x) => x.id === step.capturedId)!;
+        const exitPhase =
+          (u - e.capture.exitAt) /
+          (polished
+            ? Math.max(0.001, Math.min(0.12, 1 - e.capture.exitAt))
+            : 0.12);
+        const exit = polished ? ease(exitPhase) : clamp(exitPhase);
+        if (e.capture.exit === "dust") {
+          c.crumble = clamp(
+            (time - seg.depart - e.duration * e.capture.exitAt) /
+              Math.max(
+                0.001,
+                Math.min(
+                  e.capture.dustDuration * 0.6,
+                  e.duration * (1 - e.capture.exitAt),
+                ),
               ),
-            ),
-        );
-        c.opacity = 1 - c.crumble * 0.25;
-        c.scale = 1 - c.crumble * 0.12;
-        c.rz = -c.crumble * 0.18;
-        c.z = -0.012;
-      } else c.opacity = 1 - exit;
-      if (e.capture.exit === "shrink") c.scale = 1 - exit;
-      if (e.capture.exit === "drop") c.z = -exit * 2;
-    }
-    if (step.rook) {
-      const r = pieces.find((x) => x.id === step.rook!.id)!,
-        a = xy(step.rook.from),
-        b = xy(step.rook.to);
-      r.x = mix(a[0], b[0], travel);
-      r.y = mix(a[1], b[1], travel);
-    }
-    if (e.highlight.trail && u < 1) {
-      trail = Array.from({ length: 22 }, (_, i) => {
-        const q = clamp(t - (21 - i) * 0.014),
-          bend = e.path * Math.sin(Math.PI * q);
-        return [
-          mix(a[0], b[0], q) - (dy / len) * bend,
-          mix(a[1], b[1], q) + (dx / len) * bend,
-        ] as [number, number];
-      });
+          );
+          c.opacity = polished
+            ? (1 - exit) * (1 - c.crumble * 0.25)
+            : 1 - c.crumble * 0.25;
+          c.scale = 1 - c.crumble * 0.12;
+          c.rz = -c.crumble * 0.18;
+          c.z = -0.012;
+        } else c.opacity = 1 - exit;
+        if (e.capture.exit === "shrink") c.scale = 1 - exit;
+        if (e.capture.exit === "drop") c.z = -exit * 2;
+      }
+      if (step.rook) {
+        const r = pieces.find((x) => x.id === step.rook!.id)!,
+          a = xy(step.rook.from),
+          b = xy(step.rook.to);
+        r.x = mix(a[0], b[0], travel);
+        r.y = mix(a[1], b[1], travel);
+      }
+      if (e.highlight.trail && e.highlight.opacity > 0 && u > 0) {
+        const keyedPath =
+          e.keys.travel?.length || e.keys.x?.length || e.keys.y?.length;
+        const useHistory =
+          e.preset === "feint" || (e.preset === "sidewind" && keyedPath);
+        trail = Array.from({ length: 22 }, (_, i) => {
+          if (i === 21) return [v.x, v.y];
+          const age = (21 - i) * 0.014;
+          const at = Math.max(0, u - age * e.landing);
+          const q = useHistory
+            ? curve(
+                e.keys.travel,
+                at,
+                movementTravel(e, clamp(at / e.landing), len),
+              )
+            : clamp(t - age);
+          const bend = pathBend(e, q);
+          const x = mix(a[0], b[0], q) - (dy / len) * bend;
+          const y = mix(a[1], b[1], q) + (dx / len) * bend;
+          return useHistory
+            ? [curve(e.keys.x, at, x), curve(e.keys.y, at, y)]
+            : [x, y];
+        });
+      }
+    } else if (afterPulse > 0) {
+      if (e.after.kind === "rebound") v.z = afterPulse * 0.7;
+      if (e.after.kind === "size-pulse") v.scale = 1 + afterPulse;
     }
     if (u >= e.badge.start && time <= seg.finish + e.badge.end) {
       shown = badge(step.move);
@@ -443,28 +714,6 @@ export function evaluate(
         const sign = p.style.orientation === "white" ? 1 : -1;
         anchor = [b[0] + sign * e.badge.offsetX, b[1] + sign * e.badge.offsetY];
       }
-    }
-    if (u >= 1) {
-      pieces = step.after.map((v) => ({
-        ...v,
-        x: xy(v.square)[0],
-        y: xy(v.square)[1],
-        z: 0,
-        rx: 0,
-        ry: 0,
-        rz: 0,
-        scale: 1,
-        opacity: 1,
-        moving: false,
-      }));
-      if (afterPulse > 0) {
-        const landed = pieces.find((piece) => piece.id === step.pieceId);
-        if (landed && e.after.kind === "rebound") landed.z = afterPulse * 0.7;
-        if (landed && e.after.kind === "size-pulse")
-          landed.scale = 1 + afterPulse;
-      }
-      glow = 0;
-      impact = 0;
     }
   }
   const previous =
@@ -631,6 +880,10 @@ export function evaluate(
     badge: shown,
     badgePosition: anchor,
     pulse: boardPulseAt(p, time, "source", !!compiled),
+    boardRipple,
+    moveAccent,
+    threatReveal,
+    afterimages,
   };
 }
 const random = (v: number) => {
@@ -781,10 +1034,18 @@ export function moveChannelSampler(
   const game = buildGame(project),
     timing = compileTimeline(project),
     segment = timing.segments[index];
+  const step = game.steps[index];
+  const [fromX, fromY] = xy(step.from);
+  const [toX, toY] = xy(step.to);
+  const distance = Math.hypot(toX - fromX, toY - fromY) || 1;
   return (at: number) => {
     const u = Math.min(clamp(at), 1 - 1e-7);
     if (channel === "travel")
-      return curve(keys.travel, u, movementTravel(effect, u));
+      return curve(
+        keys.travel,
+        u,
+        movementTravel(effect, clamp(u / effect.landing), distance),
+      );
     const frame = evaluate(
       project,
       segment.depart + effect.duration * u,
@@ -816,10 +1077,32 @@ export function moveChannelSampler(
   };
 }
 
-export function afterEffectWindow(e: Effect, segment: { finish: number }) {
+export function afterEffectOrigin(
+  e: Effect,
+  segment: { land: number; finish: number },
+) {
+  return e.after.kind === "impact-streaks" || e.after.kind === "threat-reveal"
+    ? segment.land
+    : segment.finish;
+}
+
+export function afterEffectWindow(
+  e: Effect,
+  segment: { land: number; finish: number },
+) {
   if (!e.after || e.after.kind === "none") return null;
-  const start = segment.finish + e.after.delay;
-  return { start, end: start + e.after.duration };
+  const start = afterEffectOrigin(e, segment) + e.after.delay;
+  return { start, end: start + e.after.duration, kind: e.after.kind };
+}
+
+export function afterEffectPreviewTime({
+  start,
+  end,
+  kind,
+}: NonNullable<ReturnType<typeof afterEffectWindow>>) {
+  return kind === "impact-streaks"
+    ? start + Math.min(0.035, (end - start) * 0.08)
+    : (start + end) / 2;
 }
 
 export function moveHold(e: Effect) {
@@ -830,7 +1113,8 @@ export function moveHold(e: Effect) {
   return Math.max(
     e.hold,
     e.jam.enabled ? e.jam.duration - overlap : 0,
-    afterEffectWindow(e, { finish: 0 })?.end ?? 0,
+    afterEffectWindow(e, { land: e.duration * (e.landing - 1), finish: 0 })
+      ?.end ?? 0,
   );
 }
 export function spotlightPeaks(p: Project, e: Effect, start: number) {
@@ -935,7 +1219,14 @@ export function evaluateBeatSpotlight(
     const release = ease(1 - since / Math.min(j.release, interval * 0.58));
     zoomLevel = 0.15 + 0.85 * Math.max(approach, release);
   } else if (j.rhythm === "punch") {
-    zoomLevel = 0.15 + 0.85 * pulse;
+    const cameraPulse =
+      effect.motionStyle === "polished"
+        ? Math.max(
+            ease(1 - until / Math.min(0.045, interval * 0.2)),
+            ease(1 - since / Math.min(j.release, interval * 0.58)),
+          )
+        : pulse;
+    zoomLevel = 0.15 + 0.85 * cameraPulse;
   } else if (Number.isFinite(since)) {
     zoomLevel = mix(
       beat % 2 ? 1 : 0.1,

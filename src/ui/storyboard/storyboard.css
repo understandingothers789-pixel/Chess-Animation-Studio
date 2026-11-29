@@ -671,3 +671,33 @@
 .text-group-tools button {
   padding: 4px 7px;
 }
+
+.story-draft-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 1fr);
+  gap: .8rem;
+  margin: .65rem 0;
+}
+
+.story-draft-canvas {
+  display: grid;
+  place-items: center;
+  background: var(--panel, #161919);
+  min-height: 9rem;
+}
+
+.story-draft-canvas canvas {
+  display: block;
+  max-height: min(45vh, 416px);
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.story-draft-transport input[type="range"] { width: 100%; }
+.story-draft-cues, .story-beat-plan { max-height: 12rem; overflow: auto; }
+.story-beat-plan { padding-left: 1.1rem; }
+.story-beat-plan li { margin: .4rem 0; }
+
+@media (max-width: 600px) {
+  .story-draft-preview { grid-template-columns: 1fr; }
+}

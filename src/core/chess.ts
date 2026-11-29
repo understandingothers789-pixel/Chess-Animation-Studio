@@ -103,14 +103,20 @@ function defaultMove(
   index: number,
   last: number,
   capture: boolean,
-) {
-  if (index === last)
-    return { effect: effect("finale"), autoPreset: "finale" as const };
-  if (capture) return { effect: effect("flip"), autoPreset: "flip" as const };
+): Pick<Project["moves"][number], "effect" | "autoPreset"> {
+  if (index === last || capture) {
+    const preset = index === last ? "finale" : "flip";
+    const motion = { ...effect(preset), motionStyle: p.defaults.motionStyle };
+    if (motion.motionStyle === "polished" && capture) {
+      motion.capture.impact = motion.landing;
+      motion.capture.exitAt = motion.landing;
+    }
+    return { effect: motion, autoPreset: preset };
+  }
   return {
     effect:
       index === 0 && p.defaults.preset === "slide"
-        ? effect("sway")
+        ? { ...effect("sway"), motionStyle: p.defaults.motionStyle }
         : structuredClone(p.defaults),
   };
 }
@@ -312,6 +318,7 @@ export function sample(): Project {
   p.moves[18].effect = effect("hop");
   for (const i of [2, 4, 6, 12, 18]) delete p.moves[i].autoPreset;
   p.moves[0].effect.highlight.trail = true;
+  for (const move of p.moves) move.effect.motionStyle = "polished";
   applyOperaReview(p);
   return p;
 }

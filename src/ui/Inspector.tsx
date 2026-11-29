@@ -1,4 +1,6 @@
 import { animationPreset } from "../core/animationPresets";
+import { buildGame } from "../core/chess";
+import { moveThreats } from "../core/threats";
 import { activeBeats } from "../core/beatMarkers";
 import { StartingSquareMeme } from "./StartingSquareMeme";
 import { AfterEffect } from "./AfterEffect";
@@ -23,10 +25,11 @@ import { focusSetting } from "./focusSetting";
 import { KeyframePanel } from "./keyframes/KeyframePanel";
 import { CurveEditor } from "./keyframes/CurveEditor";
 import { settingHelp } from "./help";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   uid,
   moveLightDefaults,
+  afterimageDefaults,
   beatSpotlightDefaults,
   camera,
   channels,
@@ -117,6 +120,13 @@ export function Inspector({
       );
   }, [requestedTab, tab]);
   const move = project.moves[index];
+  const threats = useMemo(
+    () =>
+      move?.effect.after.kind === "threat-reveal"
+        ? moveThreats(buildGame(project).steps[index])
+        : undefined,
+    [project, index, move],
+  );
   if (!move)
     return (
       <aside className="inspector empty">
@@ -311,6 +321,7 @@ export function Inspector({
                   Movement: "Move preset",
                   "Beat spotlight transition": "Beat zoom rhythm",
                   "After effect": "After-effect type",
+                  "Piece Afterimages": "Enable piece afterimages",
                   "Starting-square meme": "Meme image",
                   "Capture impact": "Captured piece exit",
                   "Move light & flicker": "Move light wash",
@@ -401,6 +412,7 @@ export function Inspector({
                     "duration",
                     "intensity",
                     "easing",
+                    "motionStyle",
                     "axis",
                     "rotation",
                     "turnSpan",
@@ -517,6 +529,21 @@ export function Inspector({
                   }}
                   onChange={(v) => change("easing", v)}
                 />
+                <Select
+                  label="Motion profile"
+                  value={e.motionStyle ?? "classic"}
+                  mixed={mixed((fx) => fx.motionStyle ?? "classic")}
+                  options={[
+                    ["polished", "Polished"],
+                    ["classic", "Classic"],
+                  ]}
+                  optionDescriptions={{
+                    polished:
+                      "Smooth the move’s lift, landing, and effects with its current timing and keyframes.",
+                    classic: "Use the original animation curves.",
+                  }}
+                  onChange={(value) => change("motionStyle", value)}
+                />
                 <Section title="Advanced movement" open={false}>
                   <Select
                     label="Turn axis"
@@ -531,7 +558,12 @@ export function Inspector({
                   {e.preset !== "somersault" &&
                     range("hop", "Hop height", 0, 3)}
                   {range("path", "Curved path", -3, 3)}
-                  {range("overshoot", "Overshoot", 0, 0.3)}
+                  {range(
+                    "overshoot",
+                    e.preset === "feint" ? "Feint distance" : "Overshoot",
+                    0,
+                    0.3,
+                  )}
                 </Section>
               </Section>
               <Section
@@ -642,6 +674,7 @@ export function Inspector({
                 effect={e}
                 selection={selectedEffects}
                 preview={afterEffectWindow(move.effect, frame)}
+                threats={selectedEffects.length === 1 ? threats : undefined}
                 seek={seek}
                 update={(label, change) =>
                   edit(label, (draft) => each(draft, change))
@@ -947,6 +980,86 @@ export function Inspector({
         })()}
         {
           <div data-inspector-tab="effects" hidden={tab !== "effects"}>
+            <Section
+              title="Piece Afterimages"
+              onReset={() =>
+                editEffects("Reset piece afterimages", (fx) => {
+                  if (fx.afterimages)
+                    fx.afterimages = { ...afterimageDefaults };
+                })
+              }
+            >
+              <Toggle
+                label="Enable piece afterimages"
+                checked={!!e.afterimages}
+                mixed={mixed((fx) => !!fx.afterimages)}
+                onChange={(enabled) =>
+                  editEffects("Toggle piece afterimages", (fx) => {
+                    if (enabled) fx.afterimages ??= { ...afterimageDefaults };
+                    else delete fx.afterimages;
+                  })
+                }
+              />
+              {selectedEffects.some((fx) => fx.afterimages) && (
+                <>
+                  {(
+                    [
+                      ["count", "Afterimage count", 1, 4, 1, ""],
+                      [
+                        "spacing",
+                        "Afterimage spacing",
+                        0.025,
+                        0.24,
+                        0.005,
+                        "s",
+                      ],
+                      ["opacity", "Afterimage opacity", 0.05, 0.8, 0.01, ""],
+                      [
+                        "fade",
+                        "Afterimage fade before landing",
+                        0.05,
+                        0.8,
+                        0.01,
+                        "s",
+                      ],
+                    ] as const
+                  ).map(([key, label, min, max, step, unit]) => (
+                    <Range
+                      key={key}
+                      label={label}
+                      min={min}
+                      max={max}
+                      step={step}
+                      unit={unit}
+                      value={(e.afterimages ?? afterimageDefaults)[key]}
+                      mixed={mixed((fx) => fx.afterimages?.[key])}
+                      onChange={(value) =>
+                        editEffects(label, (fx) => {
+                          if (fx.afterimages) fx.afterimages[key] = value;
+                        })
+                      }
+                    />
+                  ))}
+                  <Color
+                    label="Afterimage color"
+                    value={(e.afterimages ?? afterimageDefaults).color}
+                    mixed={mixed((fx) => fx.afterimages?.color)}
+                    onChange={(color) =>
+                      editEffects("Afterimage color", (fx) => {
+                        if (fx.afterimages) fx.afterimages.color = color;
+                      })
+                    }
+                  />
+                  <button
+                    onClick={() =>
+                      seek?.(frame.depart + (frame.land - frame.depart) * 0.65)
+                    }
+                  >
+                    View afterimages in preview
+                  </button>
+                </>
+              )}
+            </Section>
             <>
               <p className="hint">
                 Capture impact shapes this move. Global cinema adds a separate

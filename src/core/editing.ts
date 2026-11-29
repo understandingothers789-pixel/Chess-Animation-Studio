@@ -22,7 +22,14 @@ export const settingsAffectTiming = (kind: SettingsKind) =>
   kind === "after-effect" ||
   kind === "everything";
 const sizeFields = ["scale", "sizeProfile", "sizeReturn", "peak"] as const;
-const visualKeys = ["capture", "highlight", "badge", "jam", "light"] as const;
+const visualKeys = [
+  "capture",
+  "highlight",
+  "badge",
+  "jam",
+  "light",
+  "afterimages",
+] as const;
 export type SettingsClipboard = {
   kind: SettingsKind;
   source: Effect;
@@ -70,6 +77,16 @@ export function pasteSettings(
     )
       (next as any)[key] = structuredClone(source[key]);
   }
+  if (
+    (clip.kind === "effects" || clip.kind === "everything") &&
+    !source.afterimages
+  )
+    delete next.afterimages;
+  if (
+    (clip.kind === "movement" || clip.kind === "everything") &&
+    !source.motionStyle
+  )
+    delete next.motionStyle;
   if (clip.kind === "size") next.capture.grow = source.capture.grow;
   if (clip.kind === "effects") next.capture.grow = target.capture.grow;
   if (clip.kind === "everything")

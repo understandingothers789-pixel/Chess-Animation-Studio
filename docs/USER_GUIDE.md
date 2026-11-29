@@ -15,8 +15,18 @@ Extract the portable ZIP and open Chess Animation Studio.exe. The application wo
 ## Storyboard ideas
 
 - Open **Story templates → Puzzle Challenge**, choose a countdown length, and preview the three shots. The countdown holds the position until the move plays. Edit the numbers and answer caption in the shot's text layers.
+- Choose **Story templates → Cold Open Replay** to open on the result of your first selected source move. The template circles the piece to watch in the setup, shows the move at normal speed and then at 0.6×, and returns to the opening position and headline for a loop. A starting-square meme plays on the first pass. The replay skips the pre-move wait and trims extra idle hold while keeping the move effect and its follow-up. Preview the five shots before applying, then edit their captions, framing, and timing.
 - Choose **Tactical Breakdown** to spotlight a move and show its route. The final shot also marks a checked king and its attackers, or the rook's path when castling. Edit the arrows, rings, and caption in the shot inspector.
 - Select a move shot in **Storyboard**, set **Replay speed**, and click **Add slow-motion replay**. The replay appears immediately after that shot and plays at the chosen fraction of its speed. You can trim it and edit its captions, effects, and camera independently.
+
+- Choose **What If They Took?** on a move with a played reply and a different saved variation or a Stockfish sacrifice continuation. Choose **Alternative reply** and preview the two lines. Both start from the same board with fixed framing. Applying a Stockfish continuation saves it as an editable variation.
+- After **Preview template**, use **Open live preview** to play the draft with its soundtrack and captions. Use the checkpoints to jump to a shot or a move landing. The draft plays at its final placement, including the soundtrack offset when you append to an existing sequence.
+
+## Align a storyboard to music
+
+Open **Storyboard → Beat planner** after adding move shots. Choose the priority shot and cue, then set the maximum shift and click **Find beat matches**. The planner favors stronger music hits for the priority cue and uses landings on surrounding shots. Enable **Include detected soundtrack hits** to use the waveform analysis alongside authored output markers. Existing pins, disabled output hits, timing locks, trims, and shot boundaries are respected.
+
+Uncheck any suggestion, then choose **Preview beat plan** to hear the result. **Apply selected matches** saves the checked pins in one undoable edit.
 
 ## Edit dark-square music flashes
 
@@ -34,6 +44,18 @@ Use Camera for per-format framing. Route includes the endpoints, Follow tracks t
 
 Give a refined effect a preset name in Move, then save it. Copy/Paste transfers the settings category you choose between moves. Undo/redo covers project edits. Changing overall move duration preserves normalized key times and shifts subsequent moves. Music offsets remain fixed unless edited.
 
+## Sync a game to music
+
+Under **Music → Land moves on beats**, choose which markers to use and how much each move may change duration. **25%** keeps timing close to the current pace. **Wide** uses the full automatic range. The planner compares several consecutive landings before choosing beats and gives saved pins priority.
+
+Use **Preview timing arrangement → Review proposed landings** to compare the old and proposed times. Check any **Pin conflict** rows for saved assignments that are out of reach. **Apply timing** commits the arrangement in one undoable edit.
+
+## Polish move motion
+
+Built-in presets and new games use the **Polished** motion profile. Slides build speed briefly before slowing into the square. Hops and flips ease through their lift and touchdown, while trails, capture effects, and beat zooms have smoother transitions.
+
+Use **Move → Movement → Motion profile** to switch between **Polished** and **Classic**. For an existing game, open **Presets**, choose **All moves** under **Apply animation to**, expand **Advanced apply options**, and click **Polish motion for target moves**. This applies the profile to the current line and keeps move timing, beat assignments, and custom keys. Undo restores the previous profiles in one step.
+
 ## Tune a move
 
 Select a move and open **Browse and preview presets**. Click a card to audition the move. **Show original** compares the same timeline position. Turn on **Loop move preview** in the inspector to repeat the move. Apply to the active move, checked moves, or all moves. The default applies movement while keeping timing, camera, effects, and existing keys. **Replace all settings** also applies the preset's timing and look. Timing locks still protect locked moves.
@@ -43,6 +65,24 @@ For **Piece flip**, use **Hop height**, **Flip direction**, and **Flip turn span
 The selected move's departure, landing, and spotlight cues appear on the timeline. The playhead snaps to frame-independent cue times, including enabled beats. Frame stepping follows the rate in the export dialog. Under **Keys**, the dashed curve shows the preset. **Key current value at playhead** creates an editable curve sampled from the preset on first use. The key list shows move-relative seconds and the output frame number.
 
 Save a tuned move under **Preset name**. In Presets, select a saved preset to update it from the active move, or download it as JSON and import it in another project. Use the **Effects** workspace if you need more room for the preview.
+
+## Feints, curved moves, and board ripples
+
+Choose **Feint & strike** or **Sidewind glide** in Presets to see a live preview before applying them. Feint & strike steps slightly forward, pulls back, then commits. **Move frames** includes the feint peak and commit point. Adjust **Feint distance** under Advanced movement. Sidewind glide uses **Curved path** to control how far the piece sweeps to each side.
+
+**Move → After effect → Board ripple** adds a traveling tint that starts on the destination square after the piece settles. Set its radius, color, strength, delay, and duration. Use **View after-effect peak** to inspect the wave. In Full Game you can pin **After-effect start** from the effect timing controls. In Storyboard, select an output beat and pin the shot's **After-effect start**.
+
+## Impact streaks and Target lock
+
+Select the payoff move, then choose **Add animation or effect → Impact streaks** or **Target lock**. Both are also available under **Move → After effect**. Impact streaks burst out from the destination at landing. Target lock frames the destination with corner brackets and dims the surroundings once the piece settles. The follow-up is independent of the main movement preset.
+
+Adjust **Accent color**, **Accent spread**, **Strength**, **Delay**, and **Duration**. Click **View after-effect peak** to inspect the result. Leave the streak delay at zero to fire on the landing beat, or use **After-effect start** to align the burst to a later hit. Target lock starts when the move finishes and can be pinned to a later hit the same way.
+
+## Threat Reveal and Piece Afterimages
+
+Use **Add animation or effect → Threat Reveal** to draw newly opened attack lines and outline the targets of a fork. Under **Move → After effect**, check the squares to show and adjust color, strength, duration, and delay. Zero delay starts the reveal at landing. Use **After-effect start** to place it on a soundtrack hit. A move without a new attack or fork shows a message in the inspector.
+
+Choose **Add animation or effect → Piece Afterimages** for fading silhouettes that follow the piece’s position, turn, and size. In **Effects → Piece Afterimages**, adjust count, spacing, opacity, fade, and color, then use **View afterimages in preview** to inspect the motion. The silhouettes fade before the landing and can be used alongside a follow-up.
 
 ## Contextual editing and hover menus
 
@@ -58,13 +98,13 @@ See the [0.2.29 report and screenshot gallery](https://github.com/understandingo
 
 ## Import and legal input
 
-Paste PGN or FEN in Game, or choose a local file. Variations remain separate selectable lines; raw PGN is retained. Matching legal prefixes retain effects when that option is enabled. Effects specific to an inactive branch are not independently archived. Imports are validated in a worker and do not replace the project on error.
+Paste PGN or FEN in Game, or choose a local file. Variations remain separate selectable lines; raw PGN is retained. Matching legal prefixes retain effects when that option is enabled. Switching variations preserves each line’s saved move settings. Older SAN-only lines inherit matching settings when first opened. Imports are validated in a worker and do not replace the project on error.
 
 At a displayed chess position, click a movable piece and then a legal destination. The status bar lists its legal destinations. Legal input creates a new variation. Use the promotion selector before entering a promotion. Before the first move, the starting position is editable; during a move, legal input uses the preceding completed position.
 
 ## Audio and beats
 
-Import a music file in Music and wait for decoding. Pause/restart playback after changing soundtrack, cue or timing settings so queued audio is rescheduled. Analyze waveform & likely beats finds first-channel transients, not authoritative BPM/downbeats. Drag beat markers on the waveform or edit their numeric times, accents and enabled state. Double-click empty space in the music lane to add a marker; arrow keys move a focused marker by 0.01 seconds.
+Import a music file in Music and wait for decoding. Pause/restart playback after changing soundtrack, cue or timing settings so queued audio is rescheduled. **Analyze waveform & likely beats** analyzes both channels and ranks likely hits by strength. Review the markers against the music when you need an exact downbeat. Drag beat markers on the waveform or edit their numeric times, accents and enabled state. Double-click empty space in the music lane to add a marker; arrow keys move a focused marker by 0.01 seconds.
 
 Source-timed markers follow source trim and project offset edits. Corrections update their source-time anchor. Preview timing arrangement shows how many moves can land on usable markers while respecting locks and 0.5–5 second duration limits. Apply is one undoable edit; Cancel preserves the project. A move may also choose a specific enabled landing marker. If it is unreachable within the limits, it is left unmatched.
 
@@ -84,7 +124,7 @@ Missing files are shown in Files and in the status bar. Relink replaces referenc
 
 ## Saving, recovery and presentation
 
-Save/Save as writes a versioned .castudio file using a flushed temporary file and rename. Autosave writes one recovery snapshot after a short idle period and at close. A recovery banner lets you adopt or dismiss it on next launch. This is recovery, not a multi-version backup history.
+Save/Save as writes a versioned .castudio file using a flushed temporary file and rename. Autosave writes recovery checkpoints after a short idle period and at close. Use **Files → Browse recovery checkpoints** to find unsaved edits or earlier checkpoints by project.
 
 Present opens a clean companion window controlled by the editor. F11 toggles fullscreen and Escape exits fullscreen. In OBS add a Window Capture source, choose the presentation window and set your canvas to the same aspect ratio. Practical OBS capture and Resolve import still require validation on your machine.
 

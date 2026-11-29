@@ -75,6 +75,7 @@ try {
       await (await fetch("/samples/Opera.castudio")).json(),
     );
     const promoted = blank();
+    promoted.defaults.motionStyle = "classic";
     promoted.fen = "7k/P7/8/8/8/8/8/7K w - - 0 1";
     const visual = structuredClone(sample);
     visual.evalBar = true;
@@ -102,6 +103,7 @@ try {
       // These PGNs were authored before Gentle ease-out became the default.
       // Keep their historical travel for the byte-identical renderer gate.
       project.defaults.easing = "smooth";
+      project.defaults.motionStyle = "classic";
       return importPgn(project, pgn);
     };
     const fixtures = [
@@ -119,7 +121,10 @@ try {
     // current size profiles have their own decoded-render validation.
     for (const [, project] of fixtures) {
       project.style.solidPieceSides = false;
-      for (const move of project.moves) move.effect.sizeProfile = "original";
+      for (const move of project.moves) {
+        move.effect.sizeProfile = "original";
+        move.effect.motionStyle = "classic";
+      }
     }
     const frames: { key: string; png: string }[] = [];
     for (const [name, p] of fixtures)

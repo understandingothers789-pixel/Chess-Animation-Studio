@@ -1,7 +1,7 @@
 import type { Project } from "../../core/project";
 import type { Game } from "../../core/chess";
 import { firstMatchingIndex } from "../../core/sorted";
-import { segments, type CompiledTimeline } from "../../core/timeline";
+import { ease, segments, type CompiledTimeline } from "../../core/timeline";
 /** Capture contact drives every accent from one absolute-time event. */
 export function captureImpact(
   p: Project,
@@ -25,8 +25,12 @@ export function captureImpact(
     if (age < 0 || age >= window) continue;
     const envelope = Math.exp(-age * 14) * (1 - age / window);
     const seed = i * 2.399963;
-    x += Math.sin(age * 105 + seed) * envelope * settings.cameraShake * 0.1;
-    y += Math.sin(age * 133 + seed) * envelope * settings.cameraShake * 0.075;
+    const shake =
+      effect.motionStyle === "polished"
+        ? ease(age / 0.025) * envelope
+        : envelope;
+    x += Math.sin(age * 105 + seed) * shake * settings.cameraShake * 0.1;
+    y += Math.sin(age * 133 + seed) * shake * settings.cameraShake * 0.075;
     const strength = envelope * settings.impactLight * 0.3;
     if (strength > light) {
       light = strength;

@@ -198,3 +198,47 @@ it("keeps a per-flash edit through reanalysis even if a hit briefly disappears",
     }),
   ]);
 });
+
+it("looks beyond the nearest beat when it would block the following landing", () => {
+  const p = importPgn(blank(), "1. e4 e5");
+  p.lead = 0;
+  for (const { effect } of p.moves) {
+    Object.assign(effect, { duration: 1, hold: 0, landing: 0.8 });
+    effect.jam.enabled = false;
+  }
+  p.beats = [
+    { id: "early", time: 0.64 },
+    { id: "nearest", time: 0.8 },
+    { id: "following", time: 1.26 },
+  ].map((beat) => ({ ...beat, enabled: true, accent: false }));
+  const result = align(p);
+  expect(result.rows.map((row) => row.beat?.id)).toEqual([
+    "early",
+    "following",
+  ]);
+  expect(result.aligned).toBe(2);
+  expect(p.moves.every((move) => !move.effect.landingBeat)).toBe(true);
+  const tight = align(p, "all", 0.5, 5, 0.1);
+  expect(tight.rows.map((row) => row.beat?.id)).toEqual(["nearest", undefined]);
+});
+
+it("honors existing pins outside the automatic filter and reports unavailable pins", () => {
+  const p = importPgn(blank(), "1. e4 e5");
+  const [first] = segments(p);
+  p.moves[0].effect.landingBeat = "manual";
+  p.moves[1].effect.landingBeat = "missing";
+  p.beats = [
+    {
+      id: "manual",
+      time: 0,
+      sourceTime: first.land + 0.2,
+      accent: false,
+      enabled: true,
+    },
+  ];
+  const result = align(p, "accents");
+  expect(result.rows[0].status).toBe("matched");
+  expect(result.rows[0].time).toBeCloseTo(first.land + 0.2);
+  expect(result.rows[1].status).toBe("pin conflict");
+  expect(result.project.moves[1].effect.landingBeat).toBe("missing");
+});

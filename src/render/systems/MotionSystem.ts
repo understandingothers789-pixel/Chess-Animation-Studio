@@ -2,11 +2,58 @@ import * as T from "three";
 import type { RenderFrame } from "../engine/frame";
 import { Resources } from "../engine/resources";
 import { notationColor } from "../../core/badgeNotation";
-import { badge, clamp } from "../../core/timeline";
+import {
+  badge,
+  clamp,
+  ease,
+  type Frame,
+  type MoveAccent,
+} from "../../core/timeline";
+import { xy } from "../../core/chess";
+import { maxThreatTargets } from "../../core/threats";
+
+const streaks = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i + 0.38) * (Math.PI / 6);
+  return {
+    x: Math.cos(angle),
+    y: Math.sin(angle),
+    gap: (i % 3) * 0.055,
+    length: 0.18 + (i % 4) * 0.055,
+  };
+});
+
+function stroke(
+  a: T.BufferAttribute,
+  vertex: number,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  length: number,
+  halfWidth: number,
+  tip = halfWidth,
+) {
+  const bx = x + dx * length,
+    by = y + dy * length;
+  a.setXYZ(vertex++, x - dy * halfWidth, y + dx * halfWidth, 0);
+  a.setXYZ(vertex++, x + dy * halfWidth, y - dx * halfWidth, 0);
+  a.setXYZ(vertex++, bx - dy * tip, by + dx * tip, 0);
+  a.setXYZ(vertex++, bx - dy * tip, by + dx * tip, 0);
+  a.setXYZ(vertex++, x + dy * halfWidth, y - dx * halfWidth, 0);
+  a.setXYZ(vertex++, bx + dy * tip, by - dx * tip, 0);
+  return vertex;
+}
+
 export class MotionSystem {
   private resources = new Resources();
   private paths: T.Mesh[] = [];
   private trail: T.Mesh;
+  private accent: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
+  private accentShape?: MoveAccent["kind"];
+  private accentPositions = new T.BufferAttribute(
+    new Float32Array(Math.max(12, maxThreatTargets * 5) * 6 * 3),
+    3,
+  ).setUsage(T.DynamicDrawUsage);
   constructor(private root: T.Group) {
     for (let i = 0; i < 64; i++) {
       const m = new T.Mesh(
@@ -28,14 +75,31 @@ export class MotionSystem {
       }),
     );
     this.trail.userData.bloom = "highlights";
+    this.trail.frustumCulled = false;
     this.root.add(this.trail);
-    for (const m of [...this.paths, this.trail]) {
+    this.accent = new T.Mesh(
+      new T.BufferGeometry().setAttribute("position", this.accentPositions),
+      new T.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: T.EqualStencilFunc,
+      }),
+    );
+    this.accent.frustumCulled = false;
+    this.accent.visible = false;
+    this.root.add(this.accent);
+    for (const m of [...this.paths, this.trail, this.accent]) {
       this.resources.own(m.geometry);
       this.resources.own(m.material as T.Material);
     }
   }
   update(c: RenderFrame) {
     const { p, e, time, game } = c;
+    if (e.threatReveal) this.updateThreat(e.threatReveal);
+    else this.updateAccent(e.moveAccent);
     for (const m of this.paths) m.visible = false;
     if (e.effect) {
       const hl = e.effect.highlight;
@@ -125,9 +189,17 @@ export class MotionSystem {
         }
       }
     }
-    this.trail.visible = e.trail.length > 1;
-    // Timeline trails currently have 22 samples. Grow only when an extension needs more.
     const count = e.trail.length;
+    let trailOpacity = e.effect?.highlight.opacity ?? 0;
+    if (e.effect?.motionStyle === "polished") {
+      const landing = e.effect.landing;
+      const start = Math.min(0.07, landing * 0.15);
+      trailOpacity *=
+        ease(e.u / start) * (1 - ease((e.u - landing) / (1 - landing)));
+    }
+    this.trail.visible = count > 1 && trailOpacity > 0;
+    if (!this.trail.visible) return;
+    // Timeline trails currently have 22 samples. Grow only when an extension needs more.
     let positions = this.trail.geometry.getAttribute("position") as
       | T.BufferAttribute
       | undefined;
@@ -147,7 +219,6 @@ export class MotionSystem {
       }
       this.trail.geometry.setIndex(indices);
     }
-    const ribbon = positions.array as Float32Array;
     e.trail.forEach(([x, y], i) => {
       const prev = e.trail[Math.max(0, i - 1)],
         next = e.trail[Math.min(e.trail.length - 1, i + 1)],
@@ -157,24 +228,126 @@ export class MotionSystem {
         width =
           (e.effect?.highlight.width ?? 0.13) *
           (0.2 + (0.8 * i) / Math.max(1, e.trail.length - 1));
-      ribbon.set(
-        [
-          x - (dy / len) * width,
-          y + (dx / len) * width,
-          0.025,
-          x + (dy / len) * width,
-          y - (dx / len) * width,
-          0.025,
-        ],
-        i * 6,
+      positions.setXYZ(
+        i * 2,
+        x - (dy / len) * width,
+        y + (dx / len) * width,
+        0.025,
+      );
+      positions.setXYZ(
+        i * 2 + 1,
+        x + (dy / len) * width,
+        y - (dx / len) * width,
+        0.025,
       );
     });
     positions.needsUpdate = true;
     this.trail.geometry.setDrawRange(0, Math.max(0, count - 1) * 6);
-    this.trail.frustumCulled = false;
     const tm = this.trail.material as T.MeshBasicMaterial;
     tm.color.set(e.effect?.highlight.path ?? "#b1a6ef");
-    tm.opacity = e.effect?.highlight.opacity ?? 0;
+    tm.opacity = trailOpacity;
+  }
+
+  private updateThreat({
+    threats,
+    phase,
+    opacity,
+    color,
+  }: NonNullable<Frame["threatReveal"]>) {
+    this.accent.visible = opacity > 0.001;
+    if (!this.accent.visible) return;
+    this.accentShape = undefined;
+    this.accent.position.set(0, 0, 0.041);
+    this.accent.scale.set(1, 1, 1);
+    this.accent.material.color.set(color);
+    this.accent.material.opacity = opacity;
+    const vertices = this.accentPositions;
+    let vertex = 0;
+    threats.forEach((threat, index) => {
+      const progress = ease((phase - index * 0.085) / 0.28);
+      if (progress <= 0) return;
+      const [x, y] = xy(threat.to);
+      if (threat.kind === "discovered") {
+        const [fromX, fromY] = xy(threat.from);
+        const distance = Math.hypot(x - fromX, y - fromY);
+        const dx = (x - fromX) / distance,
+          dy = (y - fromY) / distance;
+        vertex = stroke(
+          vertices,
+          vertex,
+          fromX + dx * 0.28,
+          fromY + dy * 0.28,
+          dx,
+          dy,
+          (distance - 0.65) * progress,
+          0.05,
+          0.02,
+        );
+      }
+      const arrival =
+        threat.kind === "discovered"
+          ? ease((progress - 0.65) / 0.35)
+          : progress;
+      if (arrival <= 0) return;
+      const half = 0.43;
+      const span = 2 * half * arrival;
+      vertex = stroke(vertices, vertex, x - half, y - half, 1, 0, span, 0.033);
+      vertex = stroke(vertices, vertex, x + half, y - half, 0, 1, span, 0.033);
+      vertex = stroke(vertices, vertex, x + half, y + half, -1, 0, span, 0.033);
+      vertex = stroke(vertices, vertex, x - half, y + half, 0, -1, span, 0.033);
+    });
+    vertices.needsUpdate = true;
+    this.accent.geometry.setDrawRange(0, vertex);
+  }
+
+  private updateAccent(accent: MoveAccent | null) {
+    this.accent.visible = !!accent && accent.opacity > 0.001;
+    if (!accent || !this.accent.visible) return;
+    const { x, y, phase, spread, opacity, color } = accent;
+    this.accent.material.color.set(color);
+    this.accent.material.opacity = opacity;
+    const vertices = this.accentPositions;
+    let vertex = 0;
+    if (accent.kind === "target-lock") {
+      // Clamp the outer brackets to the board even on a corner square.
+      const half = 0.49 * spread * (1 + 0.12 * (1 - ease(phase / 0.25)));
+      const left = Math.max(-3.92, x - half),
+        right = Math.min(3.92, x + half);
+      const bottom = Math.max(-3.92, y - half),
+        top = Math.min(3.92, y + half);
+      this.accent.position.set((left + right) / 2, (bottom + top) / 2, 0.036);
+      this.accent.scale.set(right - left, top - bottom, 1);
+      if (this.accentShape === accent.kind) return;
+      for (const sx of [-1, 1])
+        for (const sy of [-1, 1]) {
+          const cx = sx * 0.5,
+            cy = sy * 0.5;
+          vertex = stroke(vertices, vertex, cx, cy, -sx, 0, 0.24, 0.034);
+          vertex = stroke(vertices, vertex, cx, cy, 0, -sy, 0.24, 0.034);
+        }
+    } else {
+      this.accent.position.set(x, y, 0.036);
+      this.accent.scale.set(1, 1, 1);
+      const travel = ease(phase, "ease-out");
+      const halfWidth = 0.038 - 0.021 * travel;
+      for (const ray of streaks) {
+        const start = spread * (0.44 + 0.54 * travel + ray.gap);
+        vertex = stroke(
+          vertices,
+          vertex,
+          ray.x * start,
+          ray.y * start,
+          ray.x,
+          ray.y,
+          spread * ray.length * (1 - 0.3 * travel),
+          halfWidth,
+          halfWidth * 0.24,
+        );
+      }
+    }
+    this.accentShape = accent.kind;
+    vertices.needsUpdate = true;
+    this.accent.geometry.setDrawRange(0, vertex);
   }
 
   dispose() {

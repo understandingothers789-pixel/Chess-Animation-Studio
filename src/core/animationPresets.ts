@@ -1,11 +1,22 @@
 import { effect, type Preset } from "./project";
 
-/** Presets selected in the editor. Automatic and saved game motions keep their authored settings. */
+/** Presets selected in the editor. Scoped application preserves authored timing and keys. */
 export function animationPreset(preset: Preset) {
   const result = effect(preset);
+  result.motionStyle = "polished";
   switch (preset) {
+    case "soft":
+      result.hop = 0.09;
+      break;
+    case "hop":
+      Object.assign(result, { hop: 0.72, path: 0.08, scale: 1.08 });
+      break;
+    case "sway":
+    case "sway-half":
+      result.sway = preset === "sway" ? 21 : 17;
+      break;
     case "spin":
-      Object.assign(result, { hop: 0.36, path: 0.15, settle: 0.16 });
+      Object.assign(result, { hop: 0.32, path: 0.14, settle: 0.16 });
       break;
     case "somersault":
       Object.assign(result, {

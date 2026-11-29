@@ -1,9 +1,6 @@
 import { boardPulseAt } from "../../core/boardPulse";
 import { annotation } from "../../core/annotations";
-import {
-  compileStoryboard,
-  resolveStoryboardFrame,
-} from "../../core/storyboard";
+import { resolveStoryboardFrame } from "../../core/storyboard";
 import type { Project, Format, PlaybackMode } from "../../core/project";
 import { buildGame, type Game } from "../../core/chess";
 import { evaluateRenderFrame } from "./frame";
@@ -53,16 +50,10 @@ export function evaluatePresentationFrame(
     c.square = false;
     return c;
   }
-  const r = resolved,
-    compiled = compileStoryboard(p),
-    origin = compiled.source.segments[r.startIndex]?.start ?? 0;
-  const evaluationTime =
-    r.shot.kind === "move-range"
-      ? Math.max(0, r.sourceTime - origin)
-      : r.localTime;
+  const r = resolved;
   const camera = r.shot.camera;
   const heldCamera =
-    r.shot.kind === "move-range"
+    r.shot.kind === "move-range" && !(r.shot.fixedCamera && camera)
       ? undefined
       : camera
         ? {
@@ -75,7 +66,7 @@ export function evaluatePresentationFrame(
         : { ...r.initialCameras[format] };
   const c = evaluateRenderFrame(
     r.project,
-    evaluationTime,
+    Math.max(0, r.evaluationTime),
     w,
     h,
     format,
@@ -99,12 +90,12 @@ export function evaluatePresentationFrame(
     // Framing mode is independent of the legal piece list. A static hold has no
     // projected moves, but must retain the source's game/cropped viewport.
     const source = evaluateRenderFrame(
-      p,
+      r.sourceProject,
       r.sourceTime,
       w,
       h,
       format,
-      compiled.game,
+      r.sourceGame,
       undefined,
       heldCamera,
     );

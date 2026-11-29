@@ -2,8 +2,11 @@ import { expect, it } from "vitest";
 import { blank, parseProject } from "../src/core/project";
 import { annotation, annotationOpacity } from "../src/core/annotations";
 import { importPgn } from "../src/core/chess";
+import { evaluatePresentationFrame } from "../src/render/engine/presentation";
 import {
   createStoryTemplate,
+  alternativeReplies,
+  createReplyComparison,
   storyTemplates,
 } from "../src/core/storyTemplates";
 import { highlightGroups, highlightMatches } from "../src/core/highlights";
@@ -89,6 +92,98 @@ it("counts down on the unrevealed board and shows the played move after the reve
   expect(payoff.annotations[0].text).toBe("Played move · e4");
 });
 
+it("opens on the result, rewinds and replays at 0.6×, then returns to the same result and caption", () => {
+  const p = importPgn(blank(), "1. e4 e5 2. Nf3");
+  p.storyboard.shots = createStoryTemplate(p, "Cold Open Replay", [
+    p.moves[2].id,
+  ]);
+  const story = compileStoryboard(p);
+  expect(story.issues).toEqual([]);
+  const [hook, setup, reveal, replay, loop] = story.shots;
+  const frame = (time: number) => resolveStoryboardFrame(p, time)!;
+  const opening = frame(hook.start),
+    ending = frame(loop.end - 0.01);
+  expect(opening.game.initial).toEqual(ending.game.initial);
+  expect(opening.game.initial.some((piece) => piece.square === "f3")).toBe(
+    true,
+  );
+  expect(
+    frame(setup.start).game.initial.some((piece) => piece.square === "f3"),
+  ).toBe(false);
+  expect(opening.shot.camera).toEqual(ending.shot.camera);
+  expect(opening.project.annotations[0].text).toBe(
+    ending.project.annotations[0].text,
+  );
+  for (const frame of [opening, ending])
+    expect(frame.project.annotations[1]).toMatchObject({
+      kind: "circle",
+      from: "f3",
+      entrance: "none",
+      exit: "none",
+    });
+  expect(replay.shot.duration).toBeCloseTo(reveal.shot.duration / 0.6);
+  expect(frame(replay.start).rate).toBeCloseTo(0.6);
+  expect(frame(replay.start).game.steps[0].move.san).toBe("Nf3");
+});
+
+it("skips idle lead time and plays an authored starting-square meme only on the first pass", () => {
+  const p = importPgn(blank(), "1. e4 e5 2. Nf3");
+  const m = p.moves[2];
+  m.effect.delay = 7;
+  m.effect.duration = 1;
+  m.effect.hold = 3;
+  m.effect.jam.enabled = false;
+  m.effect.after = {
+    kind: "target-lock",
+    delay: 0.1,
+    duration: 0.6,
+    strength: 0.7,
+  };
+  m.effect.preMoveMeme = { asset: "reaction", duration: 0.5 };
+  p.storyboard.shots = createStoryTemplate(p, "Cold Open Replay", [m.id]);
+  const story = compileStoryboard(p);
+  expect(story.issues).toEqual([]);
+  const [, setup, reveal, replay] = story.shots;
+  expect(setup.shot.annotations[1]).toMatchObject({
+    kind: "circle",
+    from: "g1",
+    entrance: "none",
+  });
+  expect(reveal.shot.trimStart).toBe(6.5);
+  expect(replay.shot.trimStart).toBe(7);
+  expect(replay.shot.trimEnd).toBeCloseTo(2.3);
+  expect(story.duration).toBeLessThan(10);
+  const draw = (time: number) =>
+    evaluatePresentationFrame(p, time, 360, 640, "vertical", "storyboard").e;
+  expect(draw(reveal.start).preMoveMeme?.asset).toBe("reaction");
+  expect(draw(replay.start).preMoveMeme).toBeNull();
+  expect(draw(replay.end - 0.2).moveAccent?.kind).toBe("target-lock");
+  expect(resolveStoryboardFrame(p, replay.start)?.rate).toBeCloseTo(0.6);
+});
+
+it("retains the capture dust on a slow replay when it extends into the hold", () => {
+  const p = importPgn(blank(), "1. e4 d5 2. exd5");
+  const move = p.moves[2];
+  move.effect.duration = 1;
+  move.effect.hold = 1.2;
+  move.effect.jam.enabled = false;
+  move.effect.capture.exit = "dust";
+  move.effect.capture.exitAt = 0.9;
+  move.effect.capture.dustDuration = 1;
+  p.storyboard.shots = createStoryTemplate(p, "Cold Open Replay", [move.id]);
+  const replay = compileStoryboard(p).shots[3];
+  expect(replay.shot.trimEnd).toBe(0);
+  const frame = evaluatePresentationFrame(
+    p,
+    replay.start + 1.7 / 0.6,
+    360,
+    640,
+    "vertical",
+    "storyboard",
+  );
+  expect(frame.e.dust).toHaveLength(1);
+});
+
 it("marks actual checking pieces, including a discovered check, and both castling paths", () => {
   const p = importPgn(
     blank(),
@@ -172,4 +267,72 @@ it("replays the same trimmed move at the selected speed with independent annotat
     entry.sourceStart + 0.1 * originalRate * 0.5,
   );
   expect(frame.sourceEnd).toBeCloseTo(entry.sourceEnd);
+});
+
+it("compares a saved alternate reply and the played line from the same board and framing", () => {
+  const p = importPgn(blank(), "1. e4 e5 (1... c5 2. c3) 2. Nf3");
+  const id = p.moves[0].id;
+  const choice = alternativeReplies(p, id)[0];
+  expect(choice.label).toContain("c5");
+  const draft = createReplyComparison(p, id, choice.id);
+  expect(draft.addedLine).toBeUndefined();
+  const withStory = parseProject({
+    ...p,
+    storyboard: { shots: draft.shots, beats: [] },
+  });
+  const story = compileStoryboard(withStory);
+  expect(story.issues).toEqual([]);
+  const [setup, alternative, rewind, actual] = story.shots;
+  expect(setup.game.initial).toEqual(rewind.game.initial);
+  expect(alternative.game.steps.map(({ move }) => move.san)).toEqual([
+    "c5",
+    "c3",
+  ]);
+  expect(actual.game.steps.map(({ move }) => move.san)).toEqual(["e5", "Nf3"]);
+  const cameraAt = (time: number) =>
+    evaluatePresentationFrame(
+      withStory,
+      time,
+      360,
+      640,
+      "vertical",
+      "storyboard",
+    ).e.camera;
+  expect(cameraAt(alternative.start + 0.1)).toEqual(
+    cameraAt(actual.start + 0.2),
+  );
+  expect(cameraAt(setup.start)).toEqual(cameraAt(alternative.start + 0.1));
+});
+
+it("adds a legal Stockfish continuation in the draft without switching or changing the played line", () => {
+  const p = importPgn(
+    blank(),
+    `[SetUp "1"]
+[FEN "3rk3/8/8/8/8/8/8/R3K3 w - - 0 1"]
+
+1. Rd1 Kf7 2. Ke2`,
+  );
+  const id = p.moves[0].id;
+  p.moves[0].analysis.engine = {
+    state: "done",
+    score: 0,
+    loss: 0,
+    best: "Rd1",
+    label: "brilliant",
+    depth: 18,
+    message: "",
+    sacrifice: { reply: "Rxd1+", continuation: "Kxd1", material: 5 },
+  };
+  const choices = alternativeReplies(p, id);
+  expect(choices[0].id).toBe("engine");
+  const previous = JSON.stringify(p);
+  const draft = createReplyComparison(p, id, "engine");
+  expect(JSON.stringify(p)).toBe(previous);
+  expect(draft.addedLine?.sans).toEqual(["Rd1", "Rxd1+", "Kxd1"]);
+  const reopened = parseProject({
+    ...p,
+    lines: [...p.lines, draft.addedLine],
+    storyboard: { shots: draft.shots, beats: [] },
+  });
+  expect(compileStoryboard(reopened).issues).toEqual([]);
 });

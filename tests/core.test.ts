@@ -1,7 +1,13 @@
 import { animationPreset } from "../src/core/animationPresets";
 import { captureImpact } from "../src/render/engine/impact";
 import { describe, it, expect } from "vitest";
-import { blank, effect, parseProject, VERSION } from "../src/core/project";
+import {
+  blank,
+  effect,
+  parseProject,
+  presets,
+  VERSION,
+} from "../src/core/project";
 import packageInfo from "../package.json";
 import {
   importPgn,
@@ -590,3 +596,102 @@ it("starts the polished finale pulse at landing and skips markers outside the mu
   p.beats = [{ ...p.beats[0], sourceTime: 5 }];
   expect(spotlightPeaks(p, e, start)[0].time).toBeCloseTo(s.land - 0.05);
 });
+
+it.each(presets)(
+  "settles %s into the legal pose before the next frame",
+  (preset) => {
+    const p = importPgn(blank(), "1. e4 d5 2. exd5");
+    const move = p.moves[2];
+    move.effect = animationPreset(preset);
+    const game = buildGame(p);
+    const step = game.steps[2];
+    const { depart, finish } = segments(p)[2];
+    const start = evaluate(p, depart, game);
+    const before = evaluate(p, finish - 0.0001, game);
+    const settled = evaluate(p, finish, game);
+    const mover = before.pieces.find(({ id }) => id === step.pieceId)!;
+    const target = settled.pieces.find(({ id }) => id === step.pieceId)!;
+    const captured = before.pieces.find(({ id }) => id === step.capturedId)!;
+    expect(move.effect.motionStyle).toBe("polished");
+    expect(start.pieces.find(({ id }) => id === step.pieceId)?.z).toBe(0);
+    expect(mover.x).toBeCloseTo(target.x, 5);
+    expect(mover.y).toBeCloseTo(target.y, 5);
+    expect(mover.z).toBeCloseTo(0, 5);
+    expect(mover.scale).toBeCloseTo(1, 5);
+    for (const angle of [mover.rx, mover.ry, mover.rz]) {
+      expect(Math.sin(angle / 2)).toBeCloseTo(0, 5);
+    }
+    expect(captured.opacity).toBeCloseTo(0, 5);
+    expect(settled.pieces.some(({ id }) => id === step.capturedId)).toBe(false);
+  },
+);
+
+it("smooths a late partial turn and fractional sway within the authored move", () => {
+  const p = importPgn(blank(), "1. e4");
+  const fx = (p.moves[0].effect = animationPreset("dramatic"));
+  Object.assign(fx, {
+    landing: 0.98,
+    settle: 0.5,
+    rotation: 220,
+    sway: 22,
+    cycles: 1.25,
+  });
+  for (const channel of ["ry", "rz"] as const) {
+    const degrees = moveChannelSampler(p, 0, channel, true)(0.99999);
+    expect(degrees - Math.round(degrees / 360) * 360).toBeCloseTo(0, 2);
+  }
+  fx.keys.ry = [{ at: 0, value: 92, ease: "linear" }];
+  expect(moveChannelSampler(p, 0, "ry", false)(0.99)).toBeCloseTo(92);
+});
+
+it("keeps the beat zoom continuous at the hit and still peaks at the marker", () => {
+  const p = blank();
+  const fx = animationPreset("finale");
+  fx.jam = { ...fx.jam, rhythm: "punch", offset: 0.2 };
+  const zoom = (time: number) =>
+    evaluateBeatSpotlight(p, fx, time, 0, [0, 0])?.zoomLevel;
+  expect(zoom(0.2)).toBeCloseTo(1);
+  expect(zoom(0.199)).toBeGreaterThan(0.99);
+  expect(zoom(0.201)).toBeGreaterThan(0.99);
+});
+
+it("shows the feint and both sidewind bends before the legal landing", () => {
+  const p = importPgn(blank(), "1. e4");
+  let fx = (p.moves[0].effect = animationPreset("feint"));
+  const travel = moveChannelSampler(p, 0, "travel", true);
+  expect(travel(fx.landing * 0.14)).toBeGreaterThan(0.2);
+  expect(travel(fx.landing * 0.3)).toBeCloseTo(0);
+  expect(travel(fx.landing * 0.65)).toBeGreaterThan(0.5);
+  expect(travel(fx.landing)).toBe(1);
+  fx = p.moves[0].effect = animationPreset("sidewind");
+  const x = moveChannelSampler(p, 0, "x", true);
+  expect(x(fx.landing * 0.25)).toBeLessThan(x(0));
+  expect(x(fx.landing * 0.75)).toBeGreaterThan(x(0));
+  expect(x(fx.landing)).toBeCloseTo(x(0));
+});
+
+it.each(["feint", "sidewind"] as const)(
+  "settles the %s lean and keeps its trail attached during keyed motion",
+  (preset) => {
+    const p = importPgn(blank(), "1. e4");
+    const fx = (p.moves[0].effect = animationPreset(preset));
+    fx.cycles = 1.4;
+    fx.highlight.trail = true;
+    const segment = segments(p)[0];
+    const game = buildGame(p);
+    const frame = (u: number) =>
+      evaluate(p, segment.depart + fx.duration * u, game);
+    const piece = (u: number) =>
+      frame(u).pieces.find(({ id }) => id === game.steps[0].pieceId)!;
+    expect(Math.abs(piece(fx.landing - 0.0001).rz)).toBeLessThan(0.00001);
+    expect(piece(fx.landing).rz).toBeCloseTo(0);
+    fx.keys.x = [
+      { at: 0, value: 0.5, ease: "linear" },
+      { at: 0.5, value: 1.5, ease: "linear" },
+    ];
+    const trail = frame(0.5).trail;
+    expect(trail.at(-1)).toEqual([piece(0.5).x, piece(0.5).y]);
+    expect(trail[0][0]).toBeGreaterThan(0.5);
+    expect(trail[0][0]).toBeLessThan(1.3);
+  },
+);

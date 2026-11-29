@@ -741,6 +741,19 @@ small {
 .pulse-markers [data-flash="true"] {
   color: #d1e5ac;
 }
+.sync-landing-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.sync-landing-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
 .marker-list {
   max-height: 180px;
   overflow: auto;
@@ -1271,3 +1284,6 @@ summary:focus-visible {
   background: #111918;
   border: 1px solid var(--line);
 }
+
+.threat-targets { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
+.threat-targets label { display: inline-flex; align-items: center; gap: .3rem; }

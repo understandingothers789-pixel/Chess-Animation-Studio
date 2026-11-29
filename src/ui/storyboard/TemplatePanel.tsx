@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project, StoryboardShot } from "../../core/project";
 import type { Edit } from "../state";
+import type { AudioPlayer } from "../audio";
+import { compileStoryboard } from "../../core/storyboard";
+import { StoryDraftPreview } from "./StoryDraftPreview";
 import {
   storyTemplates,
+  whatIfTheyTook,
+  alternativeReplies,
+  createReplyComparison,
   createStoryTemplate,
   countdownLengths,
   type CountdownLength,
@@ -20,6 +26,9 @@ export function TemplatePanel({
   thumbnails,
   graphicsRevision,
   playing,
+  assets,
+  audio,
+  fps,
 }: {
   p: Project;
   sourceIds: string[];
@@ -30,14 +39,22 @@ export function TemplatePanel({
   thumbnails?: StoryThumbnails;
   graphicsRevision: number;
   playing: boolean;
+  assets: Record<string, string>;
+  audio: AudioPlayer | null;
+  fps: number;
 }) {
-  const [kind, setKind] = useState<StoryTemplate>("Puzzle Challenge"),
+  const [kind, setKind] = useState<StoryTemplate | typeof whatIfTheyTook>(
+      "Puzzle Challenge",
+    ),
     [countdown, setCountdown] = useState<CountdownLength>(3),
     [draft, setDraft] = useState<{
       project: Project;
       sourceKey: string;
       shots: StoryboardShot[];
+      addedLine?: Project["lines"][number];
     }>(),
+    [reply, setReply] = useState(""),
+    [live, setLive] = useState(false),
     [replace, setReplace] = useState(false),
     [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -45,16 +62,35 @@ export function TemplatePanel({
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
   const firstMoveOnly =
-    kind === "Puzzle Challenge" || kind === "Tactical Breakdown";
+    kind === "Puzzle Challenge" ||
+    kind === "Tactical Breakdown" ||
+    kind === "Cold Open Replay" ||
+    kind === whatIfTheyTook;
   const sourceKey = JSON.stringify(sourceIds);
-  const candidate =
-    draft?.project === p && draft.sourceKey === sourceKey
-      ? draft.shots
-      : undefined;
-  const preview = useMemo(
-    () => candidate && { ...p, storyboard: { shots: candidate, beats: [] } },
-    [p, candidate],
+  const resolved =
+    draft?.project === p && draft.sourceKey === sourceKey ? draft : undefined;
+  const candidate = resolved?.shots;
+  const choices = useMemo(
+    () =>
+      kind === whatIfTheyTook && sourceIds[0]
+        ? alternativeReplies(p, sourceIds[0])
+        : [],
+    [kind, p, sourceKey],
   );
+  const chosen = choices.find((choice) => choice.id === reply) ?? choices[0];
+  const preview = useMemo(
+    () =>
+      candidate && {
+        ...p,
+        lines: resolved.addedLine ? [...p.lines, resolved.addedLine] : p.lines,
+        storyboard: {
+          ...p.storyboard,
+          shots: replace ? candidate : [...p.storyboard.shots, ...candidate],
+        },
+      },
+    [p, resolved, candidate, replace],
+  );
+  const previewStart = replace ? 0 : compileStoryboard(p).duration;
   return (
     <dialog
       ref={dialog}
@@ -70,12 +106,14 @@ export function TemplatePanel({
             aria-label="Story template"
             value={kind}
             onChange={(e) => {
-              setKind(e.target.value as StoryTemplate);
+              setKind(e.target.value as StoryTemplate | typeof whatIfTheyTook);
+              setReply("");
+              setLive(false);
               setDraft(undefined);
               setError("");
             }}
           >
-            {storyTemplates.map((t) => (
+            {[...storyTemplates, whatIfTheyTook].map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
@@ -87,6 +125,7 @@ export function TemplatePanel({
               value={countdown}
               onChange={(e) => {
                 setCountdown(Number(e.target.value) as CountdownLength);
+                setLive(false);
                 setDraft(undefined);
                 setError("");
               }}
@@ -99,13 +138,40 @@ export function TemplatePanel({
             </select>
           </label>
         )}
+        {kind === whatIfTheyTook && !!choices.length && (
+          <label>
+            Alternative reply
+            <select
+              value={chosen?.id ?? ""}
+              onChange={(e) => {
+                setReply(e.target.value);
+                setDraft(undefined);
+                setLive(false);
+              }}
+            >
+              {choices.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
+          disabled={kind === whatIfTheyTook && !chosen}
           onClick={() => {
             try {
+              const generated =
+                kind === whatIfTheyTook
+                  ? createReplyComparison(p, sourceIds[0], chosen!.id)
+                  : {
+                      shots: createStoryTemplate(p, kind, sourceIds, countdown),
+                    };
+              setLive(false);
               setDraft({
                 project: p,
                 sourceKey,
-                shots: createStoryTemplate(p, kind, sourceIds, countdown),
+                ...generated,
               });
               setError("");
             } catch (e) {
@@ -124,6 +190,18 @@ export function TemplatePanel({
           : `Uses ${sourceIds.length} selected source moves.`}{" "}
         You can edit the generated shots and annotations after applying.
       </p>
+      {kind === whatIfTheyTook && !chosen && (
+        <p className="hint">
+          Select a move with a played reply and a different saved variation or
+          Stockfish continuation.
+        </p>
+      )}
+      {kind === "Cold Open Replay" && (
+        <p className="hint">
+          Lead with the result, rewind to the setup, then play the move and a
+          slow replay before returning to the opening.
+        </p>
+      )}
       {error && (
         <p role="alert" className="danger">
           {error}
@@ -131,25 +209,40 @@ export function TemplatePanel({
       )}
       {candidate && preview && (
         <>
-          <ol className="template-shots">
-            {candidate.map((s, i) => (
-              <li key={s.id}>
-                <ShotThumbnail
-                  p={preview}
-                  shot={s}
-                  service={thumbnails}
-                  graphicsRevision={graphicsRevision}
-                  playing={playing}
-                />
-                <strong>
-                  {i + 1}. {s.name}
-                </strong>
-                <span>
-                  {s.kind} · {s.duration.toFixed(2)}s
-                </span>
-              </li>
-            ))}
-          </ol>
+          <button aria-pressed={live} onClick={() => setLive(!live)}>
+            {live ? "Show shot thumbnails" : "Open live preview"}
+          </button>
+          {live && (
+            <StoryDraftPreview
+              key={candidate[0].id + String(replace)}
+              p={preview}
+              start={previewStart}
+              assets={assets}
+              audio={audio}
+              fps={fps}
+            />
+          )}
+          {!live && (
+            <ol className="template-shots">
+              {candidate.map((s, i) => (
+                <li key={s.id}>
+                  <ShotThumbnail
+                    p={preview}
+                    shot={s}
+                    service={thumbnails}
+                    graphicsRevision={graphicsRevision}
+                    playing={playing}
+                  />
+                  <strong>
+                    {i + 1}. {s.name}
+                  </strong>
+                  <span>
+                    {s.kind} · {s.duration.toFixed(2)}s
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
           <p>
             {candidate.length} editable shots ·{" "}
             {candidate.reduce((a, s) => a + s.duration, 0).toFixed(2)}s ·
@@ -178,6 +271,8 @@ export function TemplatePanel({
               edit.begin();
               try {
                 edit("Apply story template", (d) => {
+                  if (resolved.addedLine)
+                    d.lines.push(structuredClone(resolved.addedLine));
                   if (replace) d.storyboard.shots = structuredClone(candidate);
                   else d.storyboard.shots.push(...structuredClone(candidate));
                 });

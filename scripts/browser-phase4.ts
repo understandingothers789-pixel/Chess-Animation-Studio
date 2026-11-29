@@ -99,7 +99,10 @@ export async function phase4Frames() {
   const p = parseProject(await (await fetch("/samples/Opera.castudio")).json());
   p.style.solidPieceSides = false;
   // Compare cinematic compositing against the original movement profiles.
-  for (const move of p.moves) move.effect.sizeProfile = "original";
+  for (const move of p.moves) {
+    move.effect.sizeProfile = "original";
+    move.effect.motionStyle = "classic";
+  }
   const index = p.moves.findIndex((m) => m.san.includes("x"));
   const impact =
     segments(p)[index].depart +

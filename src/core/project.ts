@@ -27,6 +27,8 @@ export const presets = [
   "sway",
   "sway-half",
   "hop",
+  "feint",
+  "sidewind",
   "dramatic",
   "capture",
   "finale",
@@ -146,7 +148,24 @@ export const afterEffectKinds = [
   "rebound",
   "size-pulse",
   "camera-pulse",
+  "board-ripple",
+  "impact-streaks",
+  "target-lock",
+  "threat-reveal",
 ] as const;
+export const moveAccentDefaults = {
+  "impact-streaks": { color: "#FFD07A", spread: 1.35 },
+  "target-lock": { color: "#65E5E5", spread: 1 },
+} as const;
+export const afterimageDefaults = {
+  count: 3,
+  spacing: 0.075,
+  opacity: 0.34,
+  fade: 0.18,
+  color: "#77D9ED",
+};
+export const threatRevealColor = "#FFC768";
+export const boardRippleDefaults = { radius: 3.4, color: "#58DCCB" };
 export const afterEffectDefaults = {
   kind: "none" as const,
   delay: 0,
@@ -181,6 +200,7 @@ export const effectSchema = z
       "overshoot",
     ]),
     travelEasing: z.literal("ease-out").optional(),
+    motionStyle: z.enum(["polished", "classic"]).optional(),
     landing: n(0.25, 0.98),
     settle: n(0.01, 0.5),
     axis: z.enum(["x", "y", "z"]),
@@ -215,8 +235,25 @@ export const effectSchema = z
         duration: n(0.1, 5),
         strength: n(0, 1),
         beat: str.nullable().optional(),
+        rippleRadius: n(1, 8).optional(),
+        rippleColor: color.optional(),
+        accentColor: color.optional(),
+        accentSpread: n(0.65, 2.2).optional(),
+        threatTargets: z
+          .array(z.string().regex(/^[a-h][1-8]$/))
+          .max(4)
+          .optional(),
       })
       .default(() => ({ ...afterEffectDefaults })),
+    afterimages: z
+      .object({
+        count: n(1, 4).int(),
+        spacing: n(0.025, 0.24),
+        opacity: n(0.05, 0.8),
+        fade: n(0.05, 0.8),
+        color,
+      })
+      .optional(),
     jam: z
       .object({
         enabled: z.boolean(),
@@ -440,6 +477,25 @@ export function effect(preset: Preset = "slide"): Effect {
       settle: 0.12,
     });
   if (preset === "hop") Object.assign(e, { hop: 0.85, scale: 1.1 });
+  if (preset === "feint")
+    Object.assign(e, {
+      duration: 1.55,
+      landing: 0.86,
+      easing: "ease-out",
+      overshoot: 0.24,
+      hop: 0.12,
+      sway: 13,
+      cycles: 0.5,
+    });
+  if (preset === "sidewind")
+    Object.assign(e, {
+      duration: 1.38,
+      landing: 0.84,
+      hop: 0.22,
+      path: 0.42,
+      sway: 16,
+      sizeProfile: "constant",
+    });
   if (preset === "dramatic")
     Object.assign(e, {
       duration: 2.25,
@@ -683,6 +739,7 @@ export const storyboardShotSchema = z
     preset: z.enum(["inherit", ...presets]),
     camera: cameraSchema.nullable(),
     inheritAnnotations: z.boolean(),
+    fixedCamera: z.boolean().optional(),
     showPlayerIntro: z.boolean().optional(),
     beatPin: z
       .object({
@@ -1039,7 +1096,7 @@ export function blank(): Project {
     lines: [{ name: "Main line", sans: [] }],
     line: 0,
     moves: [],
-    defaults: effect(),
+    defaults: { ...effect(), motionStyle: "polished" },
     style: {
       pieceSet: "merida",
       solidPieceSides: true,

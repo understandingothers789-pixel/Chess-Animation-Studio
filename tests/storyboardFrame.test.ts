@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { blank, camera } from "../src/core/project";
-import { importPgn } from "../src/core/chess";
+import { appendMove, importPgn, selectLine } from "../src/core/chess";
 import { annotation } from "../src/core/annotations";
 import { segments, evaluate } from "../src/core/timeline";
 import {
@@ -11,6 +11,35 @@ import {
 import { evaluatePresentationFrame } from "../src/render/engine/presentation";
 const make = () =>
   importPgn(blank(), "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6");
+
+it("uses the variation’s own move clock, landing accent, and framing while editing a different line", () => {
+  const variation = appendMove(make(), 0, "c7", "c5");
+  variation.moves[0].effect.delay = 3;
+  const move = variation.moves[1];
+  const fx = move.effect;
+  fx.delay = 0.25;
+  fx.after = { kind: "impact-streaks", delay: 0, duration: 0.5, strength: 0.8 };
+  fx.cameras.vertical = { ...camera(), mode: "game" };
+  const reveal = shotFromMove(variation, move.id);
+  variation.storyboard.shots = [
+    reveal,
+    shotFromMove(variation, move.id, "position-hold"),
+  ];
+  const p = selectLine(variation, 0);
+  expect(p.moves[1].san).toBe("e5");
+  const draw = (time: number) =>
+    evaluatePresentationFrame(p, time, 360, 640, "vertical", "storyboard");
+  const landing = fx.delay + fx.duration * fx.landing;
+  expect(draw(landing - 0.01).e.moveAccent).toBeNull();
+  expect(draw(landing).e.moveAccent).toMatchObject({
+    kind: "impact-streaks",
+    x: -1.5,
+    y: 0.5,
+  });
+  const hold = draw(reveal.duration + 0.3);
+  expect(hold.gameFraming).toBe(true);
+  expect(hold.e.pieces.some(({ square }) => square === "c5")).toBe(true);
+});
 it("reuses source animation frames at mapped timestamps and never plays excluded intermediate moves", () => {
   const p = make(),
     s = shotFromMove(p, p.moves[6].id);

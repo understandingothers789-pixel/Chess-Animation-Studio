@@ -200,13 +200,13 @@ const help: Record<string, string> = {
   "Meme duration":
     "Set how long the image fills the square immediately before departure.",
   "After-effect type":
-    "Choose an optional rebound, size pulse, or camera push-in after the main move.",
+    "Layer a follow-up such as a rebound, ripple, burst, or destination focus over the main movement.",
   "After-effect delay":
-    "Seconds between the end of the main move and the start of the follow-up.",
+    "Seconds after landing for Impact streaks and Threat Reveal, or after the move finishes for other follow-ups.",
   "After-effect duration":
     "Seconds the follow-up lasts before returning to rest.",
   "After-effect strength":
-    "Controls the peak rebound height, size change, or camera move.",
+    "Controls the peak movement or visibility of the selected follow-up.",
   "Size during move":
     "Keep the piece at its normal size, add smooth growth before landing, or use the original curve. Custom scale keys take priority.",
   "Peak piece size":
@@ -280,6 +280,25 @@ const help: Record<string, string> = {
     "Choose a manual move badge or allow analysis to supply one.",
   "Custom badge text":
     "Optional short text shown instead of the badge symbol (up to 12 characters).",
+  "Feint distance":
+    "How far the piece steps forward before pulling back. Long moves cap the feint at half a square.",
+  "Enable piece afterimages":
+    "Draw fading copies of the moving piece along its real path and turn.",
+  "Afterimage count": "Maximum number of fading silhouettes visible at once.",
+  "Afterimage spacing":
+    "Time separating the poses sampled behind the main piece.",
+  "Afterimage opacity": "Visibility of the closest silhouette.",
+  "Afterimage fade before landing":
+    "Time over which the silhouettes fade to a clean landing.",
+  "Afterimage color": "Tint of the fading silhouettes.",
+  "Threat color": "Tint of the revealed attack lines and target outlines.",
+  "Ripple radius":
+    "How far the wave travels from the destination square, in board squares.",
+  "Ripple color": "Tint that travels across the squares for this after-effect.",
+  "Accent spread":
+    "Size of the burst or corner brackets around the destination square.",
+  "Accent color":
+    "Color of the streaks or corner brackets around the destination square.",
   "Badge size": "Scale of the badge near the destination square.",
   "Badge opacity": "Visibility of the badge; lower is more transparent.",
   "Badge offset X":

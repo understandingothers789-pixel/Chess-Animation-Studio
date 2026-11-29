@@ -1,3 +1,4 @@
+import { animationPreset } from "./animationPresets";
 import { beatEventTime } from "./beatPins";
 import { outputBeats } from "./beatMarkers";
 import { annotation, annotationOpacity, type Annotation } from "./annotations";
@@ -9,7 +10,6 @@ import {
   type CompiledTimeline,
 } from "./timeline";
 import {
-  effect,
   musicDucking,
   transition,
   camera,
@@ -29,6 +29,8 @@ export type CompiledShot = {
   sourceEnd: number;
   sourceLine: number;
   sourceTimeline: CompiledTimeline;
+  sourceProject: Project;
+  sourceGame: Game;
   startIndex: number;
   endIndex: number;
   issue: string | null;
@@ -44,6 +46,26 @@ export type CompiledStoryboard = {
   source: CompiledTimeline;
   game: Game;
 };
+/** Fit one source cue to an output hit without moving either shot boundary. */
+export function fitShotBeat(
+  shot: Pick<StoryboardShot, "duration" | "preHold" | "postHold">,
+  fraction: number,
+  local: number,
+) {
+  if (fraction <= 0 || fraction >= 1 || local <= 0 || local >= shot.duration)
+    return null;
+  const expected =
+    shot.preHold + fraction * (shot.duration - shot.preHold - shot.postHold);
+  let { preHold, postHold } = shot;
+  if (local > expected) preHold += (local - expected) / (1 - fraction);
+  else postHold += (expected - local) / fraction;
+  return preHold <= 120 &&
+    postHold <= 120 &&
+    preHold + postHold < shot.duration - 0.01
+    ? { preHold, postHold, expected }
+    : null;
+}
+
 const cache = new WeakMap<Project, CompiledStoryboard>();
 /** Draft operations that compile before mutating must invalidate that draft. */
 export function invalidateStoryboard(p: Project) {
@@ -179,23 +201,17 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
       } else {
         const fraction = (eventTime - trimStart) / (trimEnd - trimStart);
         const local = beat.time - start;
+        const fit = fitShotBeat(shot, fraction, local);
         const expected =
           shot.preHold +
           fraction * (shot.duration - shot.preHold - shot.postHold);
-        let { preHold, postHold } = shot;
-        if (local > expected) preHold += (local - expected) / (1 - fraction);
-        else postHold += (expected - local) / fraction;
         if (effect!.locked && Math.abs(expected - local) > 0.001)
           pinIssue =
             "The move’s timing is locked. Unlock it or choose another hit.";
-        else if (
-          preHold > 120 ||
-          postHold > 120 ||
-          preHold + postHold >= shot.duration - 0.01
-        )
+        else if (!fit)
           pinIssue =
             "This hit needs more room in the shot. Adjust its holds or choose another hit.";
-        else shot = { ...shot, preHold, postHold };
+        else shot = { ...shot, preHold: fit.preHold, postHold: fit.postHold };
       }
     }
     let projection: Project = {
@@ -234,7 +250,7 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
               ? m.effect
               : pasteSettings(m.effect, {
                   kind: "movement",
-                  source: effect(shot.preset),
+                  source: animationPreset(shot.preset),
                   format: p.format,
                 });
           if (
@@ -385,6 +401,8 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
       sourceEnd: opening ? shot.duration : b - shot.trimEnd,
       sourceLine: line,
       sourceTimeline: timeline,
+      sourceProject: branch.project,
+      sourceGame: game,
       startIndex: i,
       endIndex: j,
       issue,
@@ -429,9 +447,10 @@ export function resolveStoryboardFrame(p: Project, outputTime: number) {
   const active = s.duration - s.preHold - s.postHold;
   const ratio =
     s.kind === "move-range" ? clamp((localTime - s.preHold) / active, 0, 1) : 0;
+  const progress = (entry.sourceEnd - entry.sourceStart) * ratio;
   const sourceTime =
     s.kind === "move-range"
-      ? entry.sourceStart + (entry.sourceEnd - entry.sourceStart) * ratio
+      ? entry.sourceStart + progress
       : s.kind === "opening"
         ? localTime
         : s.source?.position === "after"
@@ -442,6 +461,13 @@ export function resolveStoryboardFrame(p: Project, outputTime: number) {
     outputTime: t,
     localTime,
     sourceTime,
+    evaluationTime:
+      s.kind !== "move-range"
+        ? localTime
+        : ratio === 0
+          ? s.trimStart
+          : sourceTime -
+            (entry.sourceTimeline.segments[entry.startIndex]?.start ?? 0),
     held:
       s.kind !== "move-range" ||
       localTime < s.preHold ||

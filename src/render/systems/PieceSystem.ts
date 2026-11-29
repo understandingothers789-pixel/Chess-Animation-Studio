@@ -1,5 +1,6 @@
 import { createSculptedPiece, sculptedGeometry } from "../sculptedPieces";
 import { defaultPieceEdgeDepth } from "../../core/project";
+import { targetShade, type Visual } from "../../core/timeline";
 import type { Game } from "../../core/chess";
 import {
   createPiece,
@@ -11,10 +12,16 @@ import {
 import * as T from "three";
 import type { RenderFrame } from "../engine/frame";
 import { Resources, radialTexture } from "../engine/resources";
+
+type PieceMaterial = T.MeshBasicMaterial | T.MeshStandardMaterial;
+
 export class PieceSystem {
   private resources = new Resources();
   readonly meshes = new Map<string, T.Mesh>();
+  private afterimages: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>[] = [];
   private shadows = new Map<string, T.Mesh>();
+  private originalColors = new WeakMap<PieceMaterial, T.Color>();
+  private shadedColors = new Set<PieceMaterial>();
   readonly ready: Promise<void>;
   private dead = false;
   private lastGame?: Game;
@@ -29,6 +36,15 @@ export class PieceSystem {
   }
   update(c: RenderFrame, hiddenPiece?: string) {
     const { p, e, sign, game } = c;
+    const target =
+      e.moveAccent?.kind === "target-lock" && e.moveAccent.opacity > 0
+        ? e.moveAccent
+        : null;
+    if (!target && this.shadedColors.size) {
+      for (const mat of this.shadedColors)
+        mat.color.copy(this.originalColors.get(mat)!);
+      this.shadedColors.clear();
+    }
     const set = p.style.pieceSet;
     const sculpted = set === "sculpted";
     const depth = p.style.pieceEdgeDepth ?? defaultPieceEdgeDepth;
@@ -61,8 +77,9 @@ export class PieceSystem {
         );
         if (!template) continue;
         m = template.clone();
-        m.material = (template.material as T.Material[]).map((x) => {
+        m.material = (template.material as PieceMaterial[]).map((x) => {
           const mat = x.clone();
+          this.originalColors.set(mat, x.color);
           enableCrumble(mat);
           return mat;
         });
@@ -73,34 +90,17 @@ export class PieceSystem {
       m.visible = v.opacity > 0.001 && (v.crumble ?? 0) < 1;
       for (const mat of m.material as T.Material[])
         mat.userData.crumble.value = v.crumble ?? 0;
-      m.position.set(v.x, v.y, 0.08 + v.z);
-      m.rotation.set(v.rx, v.ry, v.rz + (sign < 0 ? Math.PI : 0));
-      m.scale.setScalar(v.scale);
-      if (
-        sculpted ||
-        (p.style.solidPieceSides !== false && depth > 0 && (v.rx || v.ry))
-      ) {
-        // Raise the rotated model by its extent beneath the centre so the
-        // flip stays above the board, including at quarter turns.
-        const up = this.up
-          .set(0, 0, 1)
-          .applyQuaternion(this.inverseRotation.copy(m.quaternion).invert());
-        // Keep the illustrated face at its original size while the side
-        // walls smoothly deepen as the piece tilts away from the board.
-        const tilt = Math.max(0, 1 - up.z * up.z);
-        if (!sculpted) m.scale.z *= 1 + 6 * tilt * depth;
-        if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-        const bounds = m.geometry.boundingBox!;
-        const lowest =
-          up.x * (up.x < 0 ? bounds.max.x : bounds.min.x) * m.scale.x +
-          up.y * (up.y < 0 ? bounds.max.y : bounds.min.y) * m.scale.y +
-          up.z * (up.z < 0 ? bounds.max.z : bounds.min.z) * m.scale.z;
-        m.position.z =
-          v.z + (sculpted ? 0.035 - lowest : Math.max(0.08, 0.035 - lowest));
-      }
-      for (const mat of m.material as T.Material[]) {
+      this.pose(m, v, sign, sculpted, p.style.solidPieceSides !== false, depth);
+      const shade = target ? targetShade(target, v.x, v.y) : 1;
+      for (const mat of m.material as PieceMaterial[]) {
         mat.opacity = v.opacity;
         mat.transparent = true;
+        if (shade < 1) {
+          mat.color.copy(this.originalColors.get(mat)!).multiplyScalar(shade);
+          this.shadedColors.add(mat);
+        } else if (target && this.shadedColors.delete(mat)) {
+          mat.color.copy(this.originalColors.get(mat)!);
+        }
       }
       let shadow = this.shadows.get(v.id);
       if (!shadow) {
@@ -122,7 +122,75 @@ export class PieceSystem {
       (shadow.material as T.MeshBasicMaterial).opacity =
         (0.2 * v.opacity) / (1 + v.z);
     }
+    const echoes = e.effect?.afterimages;
+    for (const mesh of this.afterimages) mesh.visible = false;
+    if (!echoes) return;
+    e.afterimages.forEach((v, i) => {
+      const template = this.meshes.get(`template-${set}-${v.color}-${v.type}`);
+      if (!template) return;
+      let mesh = this.afterimages[i];
+      if (!mesh) {
+        mesh = new T.Mesh(
+          template.geometry,
+          this.resources.own(
+            new T.MeshBasicMaterial({
+              transparent: true,
+              depthWrite: false,
+            }),
+          ),
+        );
+        mesh.renderOrder = -1;
+        this.root.add(mesh);
+        this.afterimages[i] = mesh;
+      }
+      if (mesh.geometry !== template.geometry)
+        mesh.geometry = template.geometry;
+      mesh.material.color.set(echoes.color);
+      mesh.material.opacity = v.opacity;
+      mesh.visible = true;
+      this.pose(
+        mesh,
+        v,
+        sign,
+        sculpted,
+        p.style.solidPieceSides !== false,
+        depth,
+      );
+    });
   }
+
+  private pose(
+    m: T.Mesh,
+    v: Visual,
+    sign: number,
+    sculpted: boolean,
+    solid: boolean,
+    depth: number,
+  ) {
+    m.position.set(v.x, v.y, 0.08 + v.z);
+    m.rotation.set(v.rx, v.ry, v.rz + (sign < 0 ? Math.PI : 0));
+    m.scale.setScalar(v.scale);
+    if (sculpted || (solid && depth > 0 && (v.rx || v.ry))) {
+      // Raise the rotated model by its extent beneath the centre so the
+      // flip stays above the board, including at quarter turns.
+      const up = this.up
+        .set(0, 0, 1)
+        .applyQuaternion(this.inverseRotation.copy(m.quaternion).invert());
+      // Keep the illustrated face at its original size while the side
+      // walls smoothly deepen as the piece tilts away from the board.
+      const tilt = Math.max(0, 1 - up.z * up.z);
+      if (!sculpted) m.scale.z *= 1 + 6 * tilt * depth;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const bounds = m.geometry.boundingBox!;
+      const lowest =
+        up.x * (up.x < 0 ? bounds.max.x : bounds.min.x) * m.scale.x +
+        up.y * (up.y < 0 ? bounds.max.y : bounds.min.y) * m.scale.y +
+        up.z * (up.z < 0 ? bounds.max.z : bounds.min.z) * m.scale.z;
+      m.position.z =
+        v.z + (sculpted ? 0.035 - lowest : Math.max(0.08, 0.035 - lowest));
+    }
+  }
+
   private prune(game: Game, set: string) {
     const keys = new Set<string>(),
       ids = new Set<string>();
@@ -137,8 +205,10 @@ export class PieceSystem {
     for (const [key, mesh] of this.meshes)
       if (!key.startsWith("template-") && !keys.has(key)) {
         this.root.remove(mesh);
-        for (const material of mesh.material as T.Material[])
+        for (const material of mesh.material as PieceMaterial[]) {
+          this.shadedColors.delete(material);
           material.dispose();
+        }
         this.meshes.delete(key);
       }
     for (const [id, shadow] of this.shadows)

@@ -383,6 +383,33 @@ export function PresetBrowser({
         )}
         <details className="preset-advanced">
           <summary>Advanced apply options</summary>
+          <button
+            type="button"
+            className="wide"
+            disabled={
+              !targets.some((move) => move.effect.motionStyle !== "polished")
+            }
+            onClick={() => {
+              const ids = new Set(targets.map((move) => move.id));
+              edit.begin();
+              try {
+                edit("Polish move motion", (draft) => {
+                  for (const move of draft.moves) {
+                    if (ids.has(move.id)) move.effect.motionStyle = "polished";
+                  }
+                });
+              } finally {
+                edit.end();
+              }
+              onCancel();
+              report(
+                `Polished motion for ${ids.size} ${ids.size === 1 ? "move" : "moves"}.`,
+              );
+            }}
+            title="Apply polished motion curves with the current presets, timing and keyframes."
+          >
+            Polish motion for target moves
+          </button>
           <p className="hint">
             Timing locks stay in effect. Custom curves can override the preset
             on the channels they control.

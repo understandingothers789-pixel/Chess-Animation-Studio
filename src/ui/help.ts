@@ -292,6 +292,7 @@ const help: Record<string, string> = {
     "Time over which the silhouettes fade to a clean landing.",
   "Afterimage color": "Tint of the fading silhouettes.",
   "Threat color": "Tint of the revealed attack lines and target outlines.",
+  "Timing flexibility": "Controls how much the planner can adjust move durations to reach soundtrack beats.",
   "Ripple radius":
     "How far the wave travels from the destination square, in board squares.",
   "Ripple color": "Tint that travels across the squares for this after-effect.",

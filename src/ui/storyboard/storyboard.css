@@ -613,6 +613,7 @@
 .text-resize {
   pointer-events: auto;
   position: absolute;
+  z-index: 1;
   width: 12px;
   height: 20px;
   right: -6px;

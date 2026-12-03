@@ -1,10 +1,12 @@
-# Chess Animation Studio · 0.2.62
+# Chess Animation Studio · 0.2.63
 
 A desktop editor for animated chess videos. Import a PGN or FEN, shape individual moves, align landings to music, and export MP4.
 
 [Open the source on main](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/tree/main) · [Editing guide](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/USER_GUIDE.md) · [Version history](#version-history)
 
 ## Windows downloads
+
+**[Download Chess Animation Studio 0.2.63 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.63/Chess-Animation-Studio-0.2.63-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.63/Chess-Animation-Studio-0.2.63-Windows-x64.zip.sha256)
 
 **[Download Chess Animation Studio 0.2.62 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.62/Chess-Animation-Studio-0.2.62-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.62/Chess-Animation-Studio-0.2.62-Windows-x64.zip.sha256)
 
@@ -161,6 +163,19 @@ The app and the Cburnett/Merida piece assets are distributed under GPL terms; Ne
 ## Version history
 
 Expand any version to read its recorded changes. Older entries may describe the build and validation process used at the time.
+
+<details>
+<summary>0.2.63</summary>
+
+- Open **Quick start** for a guided path through importing a game, adding captions, previewing move animations, and checking the export.
+- Open **Captions & transcript** beside the board. Choose text on, above, or below the board and edit it in the inspector. The inspector brings caption text and timing to the top.
+- Search existing captions by wording or shot, then jump directly to the caption and edit it. Scrub the caption playhead and preview transcript phrases before generating captions.
+- Import a timed transcript, transcribe audio, or enter lyrics to jump to **Review and generate captions**. The caption window keeps its close and review controls visible while scrolling.
+- Use **Animate move** to open the preset library. Browse previews before apply settings, and use shortcuts to tune the current move or open composition effects.
+
+Extract the entire ZIP before opening Chess Animation Studio.exe.
+
+</details>
 
 <details>
 <summary>0.2.62</summary>

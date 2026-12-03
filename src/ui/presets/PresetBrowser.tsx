@@ -282,7 +282,150 @@ export function PresetBrowser({
           </button>
         ))}
       </div>
+      <div className="animation-grid">
+        {!visible.length && (
+          <div className="preset-empty" role="status">
+            <span>
+              {query.trim()
+                ? "No presets match your search."
+                : filter === "favorites"
+                  ? "Favorite a preset to find it here."
+                  : filter === "recent"
+                    ? "Applied presets appear here, newest first."
+                    : "Save your move settings to build a preset library."}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                search("");
+                setFilter("all");
+              }}
+            >
+              Show all presets
+            </button>
+          </div>
+        )}
+        {visible.map((v) => (
+          <article key={v.id} className={chosen === v.id ? "chosen" : ""}>
+            <button
+              className="animation-card"
+              title={v.description}
+              aria-description={v.description}
+              aria-pressed={chosen === v.id}
+              onClick={() => {
+                choose(v.id);
+                setKind(v.kind);
+                const next = v.custom < 0 ? authoredComponents(v.id) : [];
+                setExtra(next);
+                preview(
+                  v.effect,
+                  v.kind,
+                  replaceAll,
+                  preserveKeys,
+                  targets,
+                  next,
+                );
+              }}
+            >
+              {v.custom < 0 && (
+                <svg viewBox="0 0 140 65" aria-hidden="true">
+                  <path d="M12 50H128" stroke="#56735a" strokeWidth="2" />
+                  <g className={`preset-motion motion-${v.effect.preset}`}>
+                    <text x="12" y="48" fontSize="32" fill="#d5e8bd">
+                      ♞
+                    </text>
+                  </g>
+                  <circle
+                    cx="115"
+                    cy="38"
+                    r="13"
+                    fill="none"
+                    stroke="#94b47b"
+                    strokeDasharray="3 3"
+                  />
+                </svg>
+              )}
+              <strong>{v.name}</strong>
+              <small>
+                {v.custom >= 0
+                  ? `Saved ${v.kind} · select to preview actual settings on the board`
+                  : v.description}
+              </small>
+            </button>
+            <button
+              aria-label={`Favorite ${v.name}`}
+              aria-pressed={favorites.includes(v.id)}
+              onClick={() => {
+                const next = favorites.includes(v.id)
+                  ? favorites.filter((x) => x !== v.id)
+                  : [...favorites, v.id];
+                setFavorites(next);
+                localStorage.setItem("studio.favorites", JSON.stringify(next));
+              }}
+            >
+              ☆
+            </button>
+            {v.custom < 0 && (
+              <button
+                type="button"
+                title={v.description}
+                aria-label={`Pop-up preview for ${v.name}`}
+                onClick={() => {
+                  onPausePreview();
+                  setDemoPreset(v.effect.preset);
+                }}
+              >
+                Preview demo
+              </button>
+            )}
+            {v.custom >= 0 && (
+              <>
+                <button
+                  onClick={() => {
+                    const name = prompt("Preset name", v.name);
+                    if (name?.trim())
+                      edit("Rename preset", (p) => {
+                        p.presets[v.custom].name = name.trim().slice(0, 100);
+                      });
+                  }}
+                >
+                  Rename
+                </button>
+                <button
+                  onClick={() =>
+                    edit("Delete preset", (p) => {
+                      assignPresetIds(p);
+                      p.presets.splice(v.custom, 1);
+                      choose(null);
+                      onCancel();
+                    })
+                  }
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </article>
+        ))}
+      </div>
       <div className="preset-actions">
+        <div className="button-row preset-apply">
+          <button
+            className="primary"
+            disabled={!selected || !previewMove}
+            onClick={() => apply(false)}
+          >
+            {scope === "selected" && previewMove
+              ? `Apply to ${previewMove.san}`
+              : `Apply to ${targets.length} moves`}
+          </button>
+          <button
+            disabled={!selected || !previewMove}
+            onClick={() => apply(true)}
+          >
+            Apply &amp; fine-tune
+          </button>
+        </div>
         <label>
           Apply animation to{" "}
           <select
@@ -533,149 +676,6 @@ export function PresetBrowser({
             </select>
           </label>
         )}
-        <div className="button-row preset-apply">
-          <button
-            className="primary"
-            disabled={!selected || !previewMove}
-            onClick={() => apply(false)}
-          >
-            {scope === "selected" && previewMove
-              ? `Apply to ${previewMove.san}`
-              : `Apply to ${targets.length} moves`}
-          </button>
-          <button
-            disabled={!selected || !previewMove}
-            onClick={() => apply(true)}
-          >
-            Apply &amp; fine-tune
-          </button>
-        </div>
-      </div>
-      <div className="animation-grid">
-        {!visible.length && (
-          <div className="preset-empty" role="status">
-            <span>
-              {query.trim()
-                ? "No presets match your search."
-                : filter === "favorites"
-                  ? "Favorite a preset to find it here."
-                  : filter === "recent"
-                    ? "Applied presets appear here, newest first."
-                    : "Save your move settings to build a preset library."}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                search("");
-                setFilter("all");
-              }}
-            >
-              Show all presets
-            </button>
-          </div>
-        )}
-        {visible.map((v) => (
-          <article key={v.id} className={chosen === v.id ? "chosen" : ""}>
-            <button
-              className="animation-card"
-              title={v.description}
-              aria-description={v.description}
-              aria-pressed={chosen === v.id}
-              onClick={() => {
-                choose(v.id);
-                setKind(v.kind);
-                const next = v.custom < 0 ? authoredComponents(v.id) : [];
-                setExtra(next);
-                preview(
-                  v.effect,
-                  v.kind,
-                  replaceAll,
-                  preserveKeys,
-                  targets,
-                  next,
-                );
-              }}
-            >
-              {v.custom < 0 && (
-                <svg viewBox="0 0 140 65" aria-hidden="true">
-                  <path d="M12 50H128" stroke="#56735a" strokeWidth="2" />
-                  <g className={`preset-motion motion-${v.effect.preset}`}>
-                    <text x="12" y="48" fontSize="32" fill="#d5e8bd">
-                      ♞
-                    </text>
-                  </g>
-                  <circle
-                    cx="115"
-                    cy="38"
-                    r="13"
-                    fill="none"
-                    stroke="#94b47b"
-                    strokeDasharray="3 3"
-                  />
-                </svg>
-              )}
-              <strong>{v.name}</strong>
-              <small>
-                {v.custom >= 0
-                  ? `Saved ${v.kind} · select to preview actual settings on the board`
-                  : v.description}
-              </small>
-            </button>
-            <button
-              aria-label={`Favorite ${v.name}`}
-              aria-pressed={favorites.includes(v.id)}
-              onClick={() => {
-                const next = favorites.includes(v.id)
-                  ? favorites.filter((x) => x !== v.id)
-                  : [...favorites, v.id];
-                setFavorites(next);
-                localStorage.setItem("studio.favorites", JSON.stringify(next));
-              }}
-            >
-              ☆
-            </button>
-            {v.custom < 0 && (
-              <button
-                type="button"
-                title={v.description}
-                aria-label={`Pop-up preview for ${v.name}`}
-                onClick={() => {
-                  onPausePreview();
-                  setDemoPreset(v.effect.preset);
-                }}
-              >
-                Preview demo
-              </button>
-            )}
-            {v.custom >= 0 && (
-              <>
-                <button
-                  onClick={() => {
-                    const name = prompt("Preset name", v.name);
-                    if (name?.trim())
-                      edit("Rename preset", (p) => {
-                        p.presets[v.custom].name = name.trim().slice(0, 100);
-                      });
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  onClick={() =>
-                    edit("Delete preset", (p) => {
-                      assignPresetIds(p);
-                      p.presets.splice(v.custom, 1);
-                      choose(null);
-                      onCancel();
-                    })
-                  }
-                >
-                  Delete
-                </button>
-              </>
-            )}
-          </article>
-        ))}
       </div>
       {selected && selected.custom >= 0 && p.moves[index] && (
         <button

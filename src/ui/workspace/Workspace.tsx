@@ -204,9 +204,11 @@ export function Splitter({
 export function WorkspaceBar({
   workspace,
   onPreset,
+  onQuickStart,
 }: {
   workspace: ReturnType<typeof useWorkspace>;
   onPreset?: (name: string) => void;
+  onQuickStart: () => void;
 }) {
   const { layout: l, patch, preset } = workspace;
   return (
@@ -271,9 +273,7 @@ export function WorkspaceBar({
           ))}
         </select>
       </label>
-      <span title="Space: play/pause · ←/→: move · Ctrl+Z: undo · Ctrl+S: save">
-        Shortcuts ⓘ
-      </span>
+      <button onClick={onQuickStart}>Quick start</button>
     </div>
   );
 }

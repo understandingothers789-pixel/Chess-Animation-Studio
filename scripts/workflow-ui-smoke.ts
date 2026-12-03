@@ -321,6 +321,18 @@ try {
   await page.getByTitle("New composition", { exact: true }).click();
   await button("Import PGN or FEN").click();
   await expect(page.getByLabel("Game text", { exact: true })).toBeFocused();
+  await button("Quick start").click();
+  const quickStart = page.getByRole("dialog", {
+    name: "Make your first video",
+  });
+  await expect(
+    quickStart.getByRole("button", { name: "Browse move animations" }),
+  ).toBeDisabled();
+  await quickStart
+    .getByRole("button", { name: "Import PGN or FEN", exact: true })
+    .click();
+  await expect(quickStart).toHaveCount(0);
+  await expect(page.getByLabel("Game text", { exact: true })).toBeFocused();
   assert.deepEqual(errors, []);
   console.log(
     "PASS: workspace restore, keyboard settings search, scoped preset preview/apply/Undo, editable effect timing, narrow tools, opening shots, exact export preview, and empty-project workflow.",

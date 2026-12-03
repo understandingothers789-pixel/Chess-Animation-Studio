@@ -36,6 +36,7 @@ import { annotation, type BoardMarkKind } from "../core/annotations";
 import { BoardMarksTrack } from "./timeline/BoardMarksTrack";
 import { PresetBrowser } from "./presets/PresetBrowser";
 import { useWorkspace, WorkspaceBar, Splitter } from "./workspace/Workspace";
+import { QuickStart } from "./workspace/QuickStart";
 import { settingHelp } from "./help";
 import {
   useCallback,
@@ -71,6 +72,7 @@ import {
   Crop,
   CloudSnow,
   Sparkles,
+  Captions,
 } from "lucide-react";
 import { useProject } from "./state";
 import {
@@ -156,6 +158,7 @@ export function App() {
     if (memeIndex >= 0 && dialog && !dialog.open) dialog.showModal();
   }, [memeIndex]);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [quickStartOpen, setQuickStartOpen] = useState(false);
   const [annotationFocus, setAnnotationFocus] = useState(0);
   const [annotationId, setAnnotationId] = useState<string | null>(null);
   const [annotationIds, setAnnotationIds] = useState<string[]>([]);
@@ -1331,6 +1334,46 @@ export function App() {
     if (shotId && !p.storyboard.shots.some((s) => s.id === shotId))
       setShotId(p.storyboard.shots[0]?.id ?? null);
   }, [p.storyboard]);
+  const revealGameImport = () => {
+    if (mode !== "source") switchMode("source");
+    workspace.patch({ hideLeft: false });
+    setTab("game");
+    setSettingsRequest({
+      category: "game",
+      section: "Import a game",
+      control: "Game text",
+      serial: Date.now(),
+    });
+  };
+  const openSample = () => {
+    if (!confirmDiscard()) return;
+    run(async () => {
+      await checkpointBeforeSwitch();
+      const project = await window.studio.sample();
+      adopted(project, null);
+      message("Opera Game sample opened.");
+    });
+  };
+  const openCaptions = () => {
+    clearPresetPreview();
+    setTranscriptOpen(true);
+  };
+  const editPlacedCaption = (id: string, at: number) => {
+    seek(at);
+    selectVisualAnnotation(id);
+    setAnnotationFocus((n) => n + 1);
+    setTranscriptOpen(false);
+  };
+  const openAnimationLibrary = () => {
+    workspace.patch({ hideLeft: false });
+    setIntroSelected(false);
+    setTab("presets");
+    setSettingsRequest({
+      category: "presets",
+      control: "Search animation presets",
+      serial: Date.now(),
+    });
+  };
   const addQuickCaption = (position?: QuickCaptionPosition) => {
     try {
       const length =
@@ -1740,6 +1783,10 @@ export function App() {
       )}
       <WorkspaceBar
         workspace={workspace}
+        onQuickStart={() => {
+          stop();
+          setQuickStartOpen(true);
+        }}
         onPreset={(name) => {
           if (name === "Storyboard") switchMode("storyboard", false);
           if (name === "Editing") switchMode("source", false);
@@ -1773,8 +1820,8 @@ export function App() {
         </div>
         <small>
           {mode === "storyboard"
-            ? "Output time · edited sequence"
-            : "Source time · full legal game"}
+            ? "Arrange shots for your finished video"
+            : "Edit moves in game order"}
         </small>
       </div>
       <div
@@ -1869,7 +1916,9 @@ export function App() {
                 onClick={() => setTab(name as string)}
               >
                 {typeof Icon !== "string" && <Icon size={18} />}
-                <span>{name as string}</span>
+                <span>
+                  {name === "presets" ? "Animations" : (name as string)}
+                </span>
               </button>
             ))}
           </nav>
@@ -1911,7 +1960,11 @@ export function App() {
                         ? "MOVE ANIMATION LIBRARY"
                         : "COMPOSITION SETTINGS"}
                     </span>
-                    <h2>{category[0].toUpperCase() + category.slice(1)}</h2>
+                    <h2>
+                      {category === "presets"
+                        ? "Animations"
+                        : category[0].toUpperCase() + category.slice(1)}
+                    </h2>
                     <p>
                       {
                         (
@@ -1926,7 +1979,7 @@ export function App() {
                             effects:
                               "Cinematic captures and glow across the composition.",
                             presets:
-                              "Apply animation styles to selected, checked or all moves.",
+                              "Choose a preset to preview it on the board. Apply it when you like the result.",
                             music: "Music, beats, sound cues and audio levels.",
                             analysis:
                               "Evaluation, classifications and review styling.",
@@ -1942,18 +1995,7 @@ export function App() {
                     </button>
                   )}
                   {category === "game" && (
-                    <button
-                      className="sample-button"
-                      onClick={() => {
-                        if (confirmDiscard())
-                          run(async () => {
-                            await checkpointBeforeSwitch();
-                            const project = await window.studio.sample();
-                            adopted(project, null);
-                            message("Opera Game sample opened.");
-                          });
-                      }}
-                    >
+                    <button className="sample-button" onClick={openSample}>
                       Open Opera Game with original music <span>↗</span>
                     </button>
                   )}
@@ -2009,6 +2051,17 @@ export function App() {
                       >
                         Close animation library
                       </button>
+                      <div className="button-row animation-shortcuts">
+                        <button
+                          disabled={!p.moves[selected]}
+                          onClick={() => inspectMoveEffect("move")}
+                        >
+                          Tune current move
+                        </button>
+                        <button onClick={() => setTab("effects")}>
+                          Composition effects
+                        </button>
+                      </div>
                       <PresetBrowser
                         project={p}
                         index={selected}
@@ -2112,34 +2165,58 @@ export function App() {
             />
           </div>
           <div
-            className="board-draw-tools button-row"
+            className="composition-actions"
             role="group"
-            aria-label="Board drawing tools"
+            aria-label="Composition tools"
           >
-            <button
-              aria-pressed={boardMode}
-              disabled={
-                mode === "storyboard" &&
-                (!currentStory || currentStory.shot.kind === "title-card")
-              }
-              onClick={() => chooseBoardTool(boardMode ? null : "arrow")}
-            >
-              Board draw
+            <button className="captions-entry" onClick={openCaptions}>
+              <Captions size={16} aria-hidden="true" />
+              Captions &amp; transcript
             </button>
-            {boardMode &&
-              (["arrow", "square", "circle"] as const).map((kind) => (
-                <button
-                  key={kind}
-                  aria-pressed={drawing === kind}
-                  onClick={() => chooseBoardTool(kind)}
-                >
-                  {kind === "arrow"
-                    ? "Arrow"
-                    : kind === "square"
-                      ? "Square"
-                      : "Circle"}
-                </button>
-              ))}
+            {mode === "source" && (
+              <button
+                onClick={openAnimationLibrary}
+                disabled={!p.moves[selected]}
+                title={
+                  p.moves[selected]
+                    ? "Preview and apply an animation to the selected move"
+                    : "Import or enter a move first"
+                }
+              >
+                <Sparkles size={15} aria-hidden="true" />
+                Animate move
+              </button>
+            )}
+            <div
+              className="board-draw-tools button-row"
+              role="group"
+              aria-label="Board drawing tools"
+            >
+              <button
+                aria-pressed={boardMode}
+                disabled={
+                  mode === "storyboard" &&
+                  (!currentStory || currentStory.shot.kind === "title-card")
+                }
+                onClick={() => chooseBoardTool(boardMode ? null : "arrow")}
+              >
+                Board draw
+              </button>
+              {boardMode &&
+                (["arrow", "square", "circle"] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    aria-pressed={drawing === kind}
+                    onClick={() => chooseBoardTool(kind)}
+                  >
+                    {kind === "arrow"
+                      ? "Arrow"
+                      : kind === "square"
+                        ? "Square"
+                        : "Circle"}
+                  </button>
+                ))}
+            </div>
           </div>
           <div className="preview-area">
             <Preview
@@ -2176,10 +2253,7 @@ export function App() {
                   layout.captionBands = !layout.captionBands;
                 })
               }
-              onTranscript={() => {
-                stop();
-                setTranscriptOpen(true);
-              }}
+              onTranscript={openCaptions}
               onSelectAnnotation={selectVisualAnnotation}
               seek={seek}
               onEditAnnotation={(id) => {
@@ -2289,20 +2363,7 @@ export function App() {
                 Import a game, or click a piece and its destination to enter the
                 first move.
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  workspace.patch({ hideLeft: false });
-                  setTab("game");
-                  requestAnimationFrame(() =>
-                    focusSetting(
-                      document.querySelector('[data-category="game"]'),
-                      "Import a game",
-                      "Game text",
-                    ),
-                  );
-                }}
-              >
+              <button type="button" onClick={revealGameImport}>
                 Import PGN or FEN
               </button>
             </div>
@@ -2582,7 +2643,7 @@ export function App() {
             <>
               <details className="annotation-drawer">
                 <summary>
-                  Annotations · {p.annotations.length}
+                  Captions & board marks · {p.annotations.length}
                   {drawing ? " · click preview squares" : ""}
                 </summary>
                 <AnnotationEditor
@@ -2673,10 +2734,7 @@ export function App() {
                         ?.focus({ preventScroll: true });
                       panel.scrollIntoView({ block: "nearest" });
                     }}
-                    onBrowsePresets={() => {
-                      workspace.patch({ hideLeft: false });
-                      setTab("presets");
-                    }}
+                    onBrowsePresets={openAnimationLibrary}
                     time={time}
                     fps={fps}
                     seek={seek}
@@ -2735,6 +2793,29 @@ export function App() {
                 : "Cburnett"}
         </span>
       </footer>
+      {quickStartOpen && (
+        <QuickStart
+          hasMoves={!!p.moves.length}
+          close={() => setQuickStartOpen(false)}
+          importGame={() => {
+            setQuickStartOpen(false);
+            revealGameImport();
+          }}
+          sample={() => {
+            setQuickStartOpen(false);
+            openSample();
+          }}
+          captions={() => {
+            setQuickStartOpen(false);
+            openCaptions();
+          }}
+          animate={() => {
+            setQuickStartOpen(false);
+            if (mode !== "source") switchMode("source");
+            openAnimationLibrary();
+          }}
+        />
+      )}
       {transcriptOpen && (
         <TranscriptPanel
           p={p}
@@ -2747,6 +2828,7 @@ export function App() {
           seek={seek}
           toggle={togglePlayback}
           addCaption={addQuickCaption}
+          editCaption={editPlacedCaption}
           importAudio={() => importAsset("audio", "music")}
           close={() => setTranscriptOpen(false)}
         />

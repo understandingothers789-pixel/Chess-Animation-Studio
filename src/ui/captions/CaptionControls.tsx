@@ -8,6 +8,14 @@ import {
 } from "../../core/captions/presets";
 import { layoutCaption } from "../../core/captions/layout";
 import { sizes } from "../../core/project";
+const placementLabels: Record<(typeof placements)[number], string> = {
+  standard: "Standard",
+  "lower-third": "Lower third",
+  "upper-caption": "Upper caption",
+  "centered-title": "Centered title",
+  "social-safe": "Social media safe area",
+};
+
 export function CaptionControls({
   a,
   format,
@@ -72,7 +80,9 @@ export function CaptionControls({
           }}
         >
           {placements.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {placementLabels[v]}
+            </option>
           ))}
         </select>
       </label>

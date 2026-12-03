@@ -1114,12 +1114,14 @@ try {
     .poll(() => viewport.evaluate((element) => element.scrollLeft))
     .toBe(0);
 
-  const previewTools = page.getByRole("group", { name: "Preview tools menu" });
   for (const name of ["Caption above board", "Caption below board"]) {
-    const caption = page.getByRole("button", { name, exact: true });
-    if (!(await caption.isVisible()))
-      await previewTools.getByRole("button", { name: /^Tools/ }).click();
-    await caption.click();
+    await page
+      .getByRole("button", { name: "Captions & transcript", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Captions and transcript" })
+      .getByRole("button", { name, exact: true })
+      .click();
   }
   const captioned = await readProject();
   assert.equal(captioned.layouts[captioned.format].captionBands, true);

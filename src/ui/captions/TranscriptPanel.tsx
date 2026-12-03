@@ -16,6 +16,7 @@ import {
   type TranscriptCaptionStyle,
 } from "../../core/transcripts";
 import { presentationDuration } from "../../core/storyboard";
+import { CaptionLayerList } from "./CaptionLayerList";
 import "./transcript.css";
 const stamp = (n: number) =>
   `${Math.floor(Math.max(0, n) / 60)}:${(Math.max(0, n) % 60).toFixed(2).padStart(5, "0")}`;
@@ -30,6 +31,7 @@ export function TranscriptPanel({
   seek,
   toggle,
   addCaption,
+  editCaption,
   importAudio,
   close,
 }: {
@@ -43,15 +45,19 @@ export function TranscriptPanel({
   seek: (n: number) => void;
   toggle: () => void;
   addCaption: (position?: QuickCaptionPosition) => void;
+  editCaption: (id: string, time: number) => void;
   importAudio: () => Promise<void>;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
+    wordEditor = useRef<HTMLDivElement>(null),
+    review = useRef<HTMLElement>(null),
     alive = useRef(true),
     inFlight = useRef(false);
   const [paste, setPaste] = useState(""),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
+    [reviewRequested, setReviewRequested] = useState(false),
     [busy, setBusy] = useState(false),
     [task, setTask] = useState(""),
     [size, setSize] = useState(5),
@@ -94,15 +100,24 @@ export function TranscriptPanel({
           );
       });
   };
+  const openReview = () => {
+    review.current?.scrollIntoView({ block: "start" });
+    review.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (t && reviewRequested) {
+      openReview();
+      setReviewRequested(false);
+    }
+  }, [t, reviewRequested]);
   const importText = (text: string, name: string) =>
     perform(() => {
       const imported = parseTranscript(text, name, mode);
       edit("Import transcript", (d) => replaceTranscript(d, imported));
       setPage(0);
       setDraft(null);
-      setNotice(
-        `Imported ${imported.words.length} timed words. Generate captions when ready.`,
-      );
+      setNotice(`Imported ${imported.words.length} timed words.`);
+      setReviewRequested(true);
     });
   const filtered = useMemo(
     () =>
@@ -138,6 +153,15 @@ export function TranscriptPanel({
     }
   }, [t, size, style]);
   const phrases = phraseResult.phrases;
+  const previewPhrases = useMemo(
+    () => phrases.filter((phrase) => phrase.end > 0 && phrase.start < end),
+    [phrases, end],
+  );
+  const previewIndex = previewPhrases.findIndex((phrase) => phrase.end > time);
+  const previewStart = Math.max(
+    0,
+    previewIndex < 0 ? previewPhrases.length - 3 : previewIndex,
+  );
   const cues = t?.words.some((w) => w.timing === "cue"),
     outside =
       t?.words.filter((w) => w.end + t.offset <= 0 || w.start + t.offset >= end)
@@ -165,50 +189,173 @@ export function TranscriptPanel({
             timeline · {stamp(time)} / {stamp(end)}
           </p>
         </div>
-        <button onClick={dismiss}>Close captions</button>
+        <div className="transcript-header-actions">
+          {t && <button onClick={openReview}>Review &amp; generate</button>}
+          <button onClick={dismiss}>Close captions</button>
+        </div>
       </header>
-      <div className="transcript-actions">
-        <button
-          className="primary"
-          disabled={busy || end < 0.05}
-          onClick={() => {
-            addCaption();
-            close();
-          }}
-        >
-          Add caption at playhead
-        </button>
-        {(["above", "below"] as const).map((position) => (
+      <section className="caption-start" aria-labelledby="caption-start-title">
+        <h3 id="caption-start-title">Add a caption</h3>
+        <p>Adds text at the playhead and opens it for editing.</p>
+        <div className="caption-placement-options">
+          {(
+            [
+              [undefined, "Add caption at playhead", "On the board"],
+              ["above", "Caption above board", "Above the board"],
+              ["below", "Caption below board", "Below the board"],
+            ] as const
+          ).map(([position, label, visibleLabel]) => (
+            <button
+              key={label}
+              aria-label={label}
+              disabled={busy || end < 0.05}
+              onClick={() => {
+                addCaption(position);
+                close();
+              }}
+            >
+              <span
+                className="caption-placement-icon"
+                data-placement={position ?? "on"}
+                aria-hidden="true"
+              >
+                <span />
+              </span>
+              {visibleLabel}
+            </button>
+          ))}
+        </div>
+      </section>
+      <CaptionLayerList project={p} mode={mode} editCaption={editCaption} />
+      <section aria-labelledby="transcript-heading">
+        <h3 id="transcript-heading">Lyrics & timed captions</h3>
+        <div className="transcript-actions">
           <button
-            key={position}
-            disabled={busy || end < 0.05}
-            onClick={() => {
-              addCaption(position);
-              close();
-            }}
+            disabled={busy}
+            onClick={() =>
+              perform(async () => {
+                const file = await window.studio.chooseTranscript();
+                if (file) await importText(file.text, file.name);
+              })
+            }
           >
-            Caption {position} board
+            Import transcript
           </button>
-        ))}
+          <button onClick={toggle}>
+            {playing ? "Pause transcript playback" : "Play transcript playback"}
+          </button>
+        </div>
+        {end > 0 && (
+          <label className="caption-playhead">
+            Playhead
+            <input
+              type="range"
+              aria-label="Caption playhead"
+              aria-valuetext={stamp(time)}
+              min={0}
+              max={end}
+              step="any"
+              value={Math.min(time, end)}
+              onChange={(event) => seek(event.target.valueAsNumber)}
+            />
+            <span>{stamp(time)}</span>
+          </label>
+        )}
+      </section>
+      <details key={t?.id ?? "new-lyrics"}>
+        <summary>Enter lyrics manually</summary>
+        <p className="hint">
+          Type or paste the exact lyrics. Choose the time range for a line or
+          verse. Words are spaced evenly to start, and you can fine-tune their
+          timestamps below.
+        </p>
+        <textarea
+          aria-label="Manual lyrics"
+          value={manual}
+          rows={4}
+          onChange={(e) => setManual(e.target.value)}
+        />
+        <div className="transcript-actions">
+          <label>
+            Start (seconds)
+            <input
+              type="number"
+              aria-label="Manual lyric start"
+              step="0.01"
+              min="0"
+              value={manualStart}
+              onChange={(e) => setManualStart(e.target.value)}
+            />
+          </label>
+          <button onClick={() => setManualStart(String(time))}>
+            Start at playhead
+          </button>
+          <label>
+            End (seconds)
+            <input
+              type="number"
+              aria-label="Manual lyric end"
+              step="0.01"
+              min="0"
+              value={manualEnd}
+              onChange={(e) => setManualEnd(e.target.value)}
+            />
+          </label>
+          <button onClick={() => setManualEnd(String(time))}>
+            End at playhead
+          </button>
+        </div>
+        {t && (
+          <label>
+            <input
+              type="checkbox"
+              checked={replaceAllLyrics}
+              onChange={(e) => setReplaceAllLyrics(e.target.checked)}
+            />{" "}
+            Replace entire transcript
+          </label>
+        )}
         <button
-          disabled={busy}
+          disabled={
+            busy || !manual.trim() || manualStart === "" || manualEnd === ""
+          }
           onClick={() =>
-            perform(async () => {
-              const file = await window.studio.chooseTranscript();
-              if (file) await importText(file.text, file.name);
+            perform(() => {
+              const next = addManualLyrics(
+                replaceAllLyrics ? undefined : t,
+                mode,
+                manual,
+                Number(manualStart),
+                Number(manualEnd),
+                end,
+              );
+              edit("Enter manual lyrics", (draft) =>
+                replaceTranscript(draft, next),
+              );
+              setManual("");
+              setReplaceAllLyrics(false);
+              setDraft(null);
+              setQuery("");
+              setFollow(true);
+              setPage(0);
+              setStyle("karaoke");
+              setSize(3);
+              setNotice(
+                "Manual lyrics saved. Review the timing, then generate karaoke captions.",
+              );
+              setReviewRequested(true);
             })
           }
         >
-          Import transcript
+          Save manual lyrics
         </button>
-        <button onClick={toggle}>
-          {playing ? "Pause transcript playback" : "Play transcript playback"}
-        </button>
-      </div>
-      <p className="hint">
-        Click a word to go to its time. Generate short phrases, then edit their
-        text, appearance and position using the normal caption inspector.
-      </p>
+        {t && (
+          <p className="hint">
+            Saving replaces words that overlap the selected time range. Generate
+            captions to apply the edited lyrics.
+          </p>
+        )}
+      </details>
       <details>
         <summary>
           Paste timed transcript · SRT, WebVTT or word-timed JSON
@@ -383,6 +530,7 @@ export function TranscriptPanel({
                   setNotice(
                     "Transcription ready. Review the words, then generate captions.",
                   );
+                  setReviewRequested(true);
                 } finally {
                   inFlight.current = false;
                   if (alive.current) setBusy(false);
@@ -408,101 +556,14 @@ export function TranscriptPanel({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      <details open={!t}>
-        <summary>Enter lyrics manually</summary>
-        <p className="hint">
-          Type or paste the exact lyrics. Choose the time range for a line or
-          verse. Words are spaced evenly to start, and you can fine-tune their
-          timestamps below.
-        </p>
-        <textarea
-          aria-label="Manual lyrics"
-          value={manual}
-          rows={4}
-          onChange={(e) => setManual(e.target.value)}
-        />
-        <div className="transcript-actions">
-          <label>
-            Start (seconds)
-            <input
-              type="number"
-              aria-label="Manual lyric start"
-              step="0.01"
-              min="0"
-              value={manualStart}
-              onChange={(e) => setManualStart(e.target.value)}
-            />
-          </label>
-          <button onClick={() => setManualStart(String(time))}>
-            Start at playhead
-          </button>
-          <label>
-            End (seconds)
-            <input
-              type="number"
-              aria-label="Manual lyric end"
-              step="0.01"
-              min="0"
-              value={manualEnd}
-              onChange={(e) => setManualEnd(e.target.value)}
-            />
-          </label>
-          <button onClick={() => setManualEnd(String(time))}>
-            End at playhead
-          </button>
-        </div>
-        {t && (
-          <label>
-            <input
-              type="checkbox"
-              checked={replaceAllLyrics}
-              onChange={(e) => setReplaceAllLyrics(e.target.checked)}
-            />{" "}
-            Replace entire transcript
-          </label>
-        )}
-        <button
-          disabled={
-            busy || !manual.trim() || manualStart === "" || manualEnd === ""
-          }
-          onClick={() =>
-            perform(() => {
-              const next = addManualLyrics(
-                replaceAllLyrics ? undefined : t,
-                mode,
-                manual,
-                Number(manualStart),
-                Number(manualEnd),
-                end,
-              );
-              edit("Enter manual lyrics", (draft) =>
-                replaceTranscript(draft, next),
-              );
-              setManual("");
-              setReplaceAllLyrics(false);
-              setDraft(null);
-              setQuery("");
-              setFollow(true);
-              setPage(0);
-              setStyle("karaoke");
-              setSize(3);
-              setNotice(
-                "Manual lyrics saved. Review the timing, then generate karaoke captions.",
-              );
-            })
-          }
-        >
-          Save manual lyrics
-        </button>
-        {t && (
-          <p className="hint">
-            Saving replaces words that overlap the selected time range. Generate
-            captions to apply the edited lyrics.
-          </p>
-        )}
-      </details>
       {t && (
-        <>
+        <section
+          className="caption-generate"
+          aria-labelledby="caption-generate-title"
+          ref={review}
+          tabIndex={-1}
+        >
+          <h3 id="caption-generate-title">Review and generate captions</h3>
           <div className="transcript-actions">
             <strong>
               {t.name} · {t.words.length} words
@@ -568,7 +629,7 @@ export function TranscriptPanel({
             </label>
             <button
               className="primary"
-              disabled={busy || !!phraseResult.error}
+              disabled={busy || !!phraseResult.error || !previewPhrases.length}
               onClick={() =>
                 perform(() => {
                   let count = 0;
@@ -598,10 +659,28 @@ export function TranscriptPanel({
             </button>
           </div>
           <p className="hint">
-            Regeneration replaces this transcript’s generated captions,
-            including manual edits to those captions. Other text layers are
-            kept. {phrases.length} phrases planned.
+            Generating again replaces captions from this transcript, including
+            edits made to them in the inspector.
           </p>
+          {!!previewPhrases.length && (
+            <div className="caption-phrase-preview" aria-label="Phrase preview">
+              <h4>Phrase preview</h4>
+              <p>
+                Click a phrase to seek. A phrase can span more than one shot.
+              </p>
+              {previewPhrases
+                .slice(previewStart, previewStart + 3)
+                .map((phrase, i) => (
+                  <button
+                    key={previewStart + i}
+                    onClick={() => seek(Math.max(0, phrase.start))}
+                  >
+                    <span>{stamp(phrase.start)}</span>
+                    <strong>{phrase.text}</strong>
+                  </button>
+                ))}
+            </div>
+          )}
           <details>
             <summary>Correct with written lyrics</summary>
             <p className="hint">
@@ -650,6 +729,8 @@ export function TranscriptPanel({
               video length. Generated captions are clipped to the output.
             </p>
           )}
+          <h4>Review word timing</h4>
+          <p className="hint">Click a word to jump to its time and edit it.</p>
           <div className="transcript-actions">
             <label>
               Find words
@@ -712,6 +793,9 @@ export function TranscriptPanel({
                   onClick={() => {
                     seek(at);
                     setDraft({ ...w });
+                    requestAnimationFrame(() =>
+                      wordEditor.current?.scrollIntoView({ block: "nearest" }),
+                    );
                   }}
                 >
                   {w.text}
@@ -720,7 +804,7 @@ export function TranscriptPanel({
             })}
           </div>
           {draft && (
-            <div className="transcript-word-editor">
+            <div className="transcript-word-editor" ref={wordEditor}>
               <h3>Edit selected word</h3>
               <label>
                 Word
@@ -778,7 +862,7 @@ export function TranscriptPanel({
               </button>
             </div>
           )}
-        </>
+        </section>
       )}
     </dialog>
   );

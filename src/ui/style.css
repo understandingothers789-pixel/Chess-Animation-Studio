@@ -1288,7 +1288,28 @@ summary:focus-visible {
 .threat-targets { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .threat-targets label { display: inline-flex; align-items: center; gap: .3rem; }
 
-.board-draw-tools { padding: 0 .45rem; }
+.composition-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 0 0.45rem;
+}
+.composition-actions > button {
+  padding-inline: 8px;
+}
+.composition-actions .captions-entry {
+  background: #2a4232;
+  border-color: #648466;
+  color: #e0efd4;
+}
+.composition-actions .captions-entry:hover {
+  background: #3e5841;
+}
+.composition-actions .board-draw-tools {
+  margin: 0;
+  gap: 4px;
+}
 .board-marks-track { min-width: 0; padding: .3rem .55rem; background: #192923; }
 .board-marks-track > small { margin-left: .65rem; }
 .board-marks-scroll { overflow: auto; max-height: 100px; }

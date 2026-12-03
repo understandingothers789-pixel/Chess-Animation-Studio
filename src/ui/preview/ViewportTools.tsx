@@ -63,26 +63,6 @@ export function ViewportTools({
           Board detail
         </button>
       )}
-      {addCaption && !fullscreen && (
-        <div
-          className="viewport-group board-caption-buttons"
-          role="group"
-          aria-label="Board captions"
-        >
-          <button
-            title="Add a caption at the playhead and make room above the board"
-            onClick={() => addCaption("above")}
-          >
-            Caption above board
-          </button>
-          <button
-            title="Add a caption at the playhead and make room below the board"
-            onClick={() => addCaption("below")}
-          >
-            Caption below board
-          </button>
-        </div>
-      )}
       <ControlGroup
         label="Tools"
         name="Preview tools menu"
@@ -91,22 +71,12 @@ export function ViewportTools({
         {addCaption && (
           <button onClick={() => addCaption()}>Add caption</button>
         )}
-        {addCaption && !fullscreen && (
-          <div className="compact-board-captions">
-            <button onClick={() => addCaption("above")}>
-              Caption above board
-            </button>
-            <button onClick={() => addCaption("below")}>
-              Caption below board
-            </button>
-          </div>
-        )}
         {onCaptionBands && !fullscreen && (
           <button aria-pressed={captionBands} onClick={onCaptionBands}>
             Room for captions
           </button>
         )}
-        {transcript && (
+        {fullscreen && transcript && (
           <button onClick={transcript}>Captions & transcript</button>
         )}
         {onCaptionGuides && (

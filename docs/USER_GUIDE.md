@@ -12,13 +12,21 @@ Historical screenshots and validation reports are in the GitHub repository.
 
 Extract the portable ZIP and open Chess Animation Studio.exe. The application works locally. Configure FFmpeg in Files before exporting; Stockfish is optional. Online opening lookups are optional and can fail without preventing editing or export.
 
+## Find caption and animation tools
+
+Open **Quick start** for a guided path from importing a game to checking export. It links directly to the game importer, caption tools, and move animations.
+
+Open **Captions & transcript** beside the preview in Full Game or Storyboard. Choose **On the board**, **Above the board**, or **Below the board** to add text at the playhead and open its inspector. **Existing captions & text** searches the current timeline by text or shot name. Choose a result to jump to its time and edit it. For timed lyrics or narration, use **Lyrics & timed captions** and scrub the playhead or click a phrase in **Phrase preview** before generating captions. Importing or saving lyrics opens **Review and generate captions**. Use the **Review & generate** button to jump back there.
+
+In Full Game, select a move and click **Animate move** beside the preview. Choose a preset to preview it on the board, then apply it or open **Apply & fine-tune**. **Tune current move** opens the move inspector. **Composition effects** opens controls for effects across the video.
+
 ## Fit a full game and add board captions
 
 Right-click any move in **Full Game** and choose **Select all moves** or **Fit game to duration…**. Pick **30 seconds**, **60 seconds**, or enter a custom duration. The intro and outro count toward the total. Each move gets an equal clip length, including its holds and effects. Board marks travel with their moves. Music and text keep their timeline positions, and move beat pins are cleared. Use **Undo** to restore the prior timing.
 
 When the timeline extends past the window, use the **Scroll timeline** slider or its arrow buttons. **Fit timeline** changes the view zoom only.
 
-In the preview, use **Caption above board** or **Caption below board** to add text at the playhead. These buttons reserve room in the current output format. Edit the text and duration in the inspector. **Tools → Room for captions** controls the extra space.
+In **Captions & transcript**, choose **Above the board** or **Below the board** to add text at the playhead. These buttons reserve room in the current output format. Edit the text and duration in the inspector. **Tools → Room for captions** controls the extra space.
 
 ## Storyboard ideas
 

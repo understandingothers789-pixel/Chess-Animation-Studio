@@ -101,7 +101,16 @@ try {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-  await page.getByRole("button", { name: "Add caption", exact: true }).click();
+  const captions = page.getByRole("button", {
+    name: "Captions & transcript",
+    exact: true,
+  });
+  await captions.click();
+  const dialog = page.getByRole("dialog", { name: "Captions and transcript" });
+  await dialog
+    .getByRole("button", { name: "Add caption at playhead", exact: true })
+    .click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByLabel("Shot caption", { exact: true })).toHaveValue(
     "Your caption",
   );
@@ -133,7 +142,18 @@ try {
   await page
     .getByRole("button", { name: "Use pasted transcript", exact: true })
     .click();
+  const review = dialog.getByRole("region", {
+    name: "Review and generate captions",
+  });
+  await expect(review).toBeFocused();
   await expect(page.locator(".transcript-words button")).toHaveCount(12);
+  await expect(
+    dialog.getByRole("slider", { name: "Caption playhead" }),
+  ).toBeVisible();
+  const phrases = dialog.getByLabel("Phrase preview");
+  await expect(phrases.getByRole("button").first()).toContainText(
+    "This is a brilliant move",
+  );
   await page
     .getByRole("button", {
       name: "Seek word queen at 3.60 seconds",
@@ -239,6 +259,12 @@ try {
     2,
   );
   await page.setViewportSize({ width: 900, height: 800 });
+  await dialog.evaluate((panel) => {
+    panel.scrollTop = panel.scrollHeight;
+  });
+  await expect(
+    dialog.getByRole("button", { name: "Close captions", exact: true }),
+  ).toBeInViewport();
   await page.screenshot({ path: `${evidenceDir}/narrow-transcript.png` });
   await page
     .getByRole("button", { name: "Close captions", exact: true })
@@ -322,6 +348,47 @@ try {
       ?.text,
     "Shrink it tight",
   );
+  await dialog
+    .getByRole("button", { name: "Close captions", exact: true })
+    .click();
+  await page.locator(".shot-card").last().click();
+  await expect
+    .poll(() => page!.evaluate(() => (window as any).__state.time))
+    .toBeGreaterThanOrEqual(5);
+  await captions.click();
+  await page.getByText(/^Existing captions & text/).click();
+  await page.getByLabel("Find by caption or shot").fill("Manual introduction");
+  await expect(
+    dialog.getByRole("button", { name: /Manual introduction/ }),
+  ).toHaveCount(1);
+  await dialog.getByRole("button", { name: /Manual introduction/ }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByLabel("Shot caption", { exact: true })).toBeFocused();
+  await expect(page.getByLabel("Shot caption", { exact: true })).toHaveValue(
+    "Manual introduction",
+  );
+
+  await page
+    .getByRole("button", { name: "Full Game mode", exact: true })
+    .click();
+  await captions.click();
+  await dialog
+    .getByRole("button", { name: "Caption below board", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Annotation text", { exact: true }),
+  ).toBeFocused();
+  const placed = (await state()).annotations.at(-1);
+  assert.equal(placed.layout.placement, "lower-third");
+  assert.equal((await state()).layouts.vertical.captionBands, true);
+
+  await page.getByRole("button", { name: "Animate move", exact: true }).click();
+  await expect(
+    page.getByLabel("Search animation presets", { exact: true }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Tune current move", exact: true }),
+  ).toBeVisible();
   assert.deepEqual(errors, []);
   console.log(
     "PASS: quick caption, timed transcript import, precise word seek, short phrases across shots, generated-caption selection, Undo/Redo, save/reopen, offset, search, word edits, cue warnings, regeneration and source preservation",

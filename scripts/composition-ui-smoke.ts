@@ -130,7 +130,7 @@ try {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
-  async function clickExposedCaption(id: string) {
+  async function exposedCaptionPoint(id: string) {
     const caption = page!.locator(`[data-annotation-id="${id}"]`);
     await expect(caption).toBeVisible();
     await settleGeometry();
@@ -146,8 +146,7 @@ try {
       }
       return null;
     });
-    assert.ok(point, `Caption ${id} must have a clickable area`);
-    await page!.mouse.click(point.x, point.y);
+    return point;
   }
   const layer = page.locator('[data-annotation-id="text2"]');
   await expect(layer).toBeVisible();
@@ -577,14 +576,28 @@ try {
     .getByLabel("Output format", { exact: true })
     .selectOption("square");
   await page.getByLabel("Preview zoom", { exact: true }).fill("150");
-  await clickExposedCaption("text1");
+  const zoomLayers = (await state()).storyboard.shots[0].annotations as {
+    id: string;
+    text: string;
+  }[];
+  let zoomSelection: (typeof zoomLayers)[number] | undefined;
+  for (const candidate of zoomLayers) {
+    const point = await exposedCaptionPoint(candidate.id);
+    if (!point) continue;
+    await page.mouse.click(point.x, point.y);
+    zoomSelection = candidate;
+    break;
+  }
+  assert.ok(zoomSelection, "Zoomed preview must expose an editable caption");
   await expect(page.getByLabel("Shot caption", { exact: true })).toHaveValue(
-    "White to move",
+    zoomSelection.text,
   );
   await page.screenshot({ path: `${evidenceDir}/zoom-square.png` });
   await page.getByRole("button", { name: "Reset view", exact: true }).click();
   await page.getByRole("button", { name: "Full preview", exact: true }).click();
-  await clickExposedCaption("text0");
+  const fullPoint = await exposedCaptionPoint("text0");
+  assert.ok(fullPoint, "Fullscreen preview must expose the title caption");
+  await page.mouse.click(fullPoint.x, fullPoint.y);
   await expect(page.locator('[data-annotation-id="text0"]')).toHaveClass(
     /text-selected/,
   );

@@ -2,7 +2,7 @@ name: Windows portable build
 run-name: Windows portable build — ${{ github.ref_name }} @ ${{ github.sha }}
 on:
   push:
-    branches: [fresh-start, architecture/effect-compositor, "release/studio-*"]
+    branches: [main]
     paths-ignore: ['**.md', '**.txt', 'docs/**']
   workflow_dispatch:
     inputs:
@@ -130,23 +130,22 @@ jobs:
             release/*.sha256
           if-no-files-found: ignore
       - name: Publish immutable versioned release assets
-        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.publish_release) || (github.event_name == 'push' && startsWith(github.ref_name, 'release/studio-')))
+        if: success() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = '${{ steps.version.outputs.value }}'
-          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -ne "release/studio-$v") {
-            throw 'Release branch name must match the package version.'
-          }
-          git ls-remote --exit-code --tags origin "refs/tags/studio-v$v"
-          if ($LASTEXITCODE -eq 0) { throw 'Version tag already exists; choose a new version explicitly.' }
-          if ($LASTEXITCODE -ne 2) { throw 'Unable to verify release tag availability.' }
+          $tag = git ls-remote --exit-code --tags origin "refs/tags/studio-v$v"
+          $tagStatus = $LASTEXITCODE
+          if ($tagStatus -notin @(0, 2)) { throw 'Unable to verify release tag availability.' }
           $name = "Chess-Animation-Studio-$v-Windows-x64.zip"
-          gh release create "studio-v$v" "release/$name" "release/$name.sha256" "release/runtime-signature-$v.json" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Chess Animation Studio $v for Windows (x64)" --notes-file "docs/releases/$v.md"
-          if ($LASTEXITCODE -ne 0) {
-            "## Release publication failed`nThe validated portable artifact remains available in this run." >> $env:GITHUB_STEP_SUMMARY
-            throw 'Release upload failed; the validated workflow artifact remains available.'
+          if ($tagStatus -eq 2) {
+            gh release create "studio-v$v" "release/$name" "release/$name.sha256" "release/runtime-signature-$v.json" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Chess Animation Studio $v for Windows (x64)" --notes-file "docs/releases/$v.md"
+            if ($LASTEXITCODE -ne 0) { throw 'Release upload failed; the validated workflow artifact remains available.' }
+          } elseif (($tag -split '\s+')[0] -ne "${{ github.sha }}") {
+            "Version $v is already published from an earlier commit." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
           }
           $base = "https://github.com/${{ github.repository }}/releases/download/studio-v$v"
           $expected = (Get-FileHash -LiteralPath "release/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -157,5 +156,27 @@ jobs:
           curl.exe --fail --silent --show-error --location --retry 6 --retry-all-errors "$base/$name.sha256" --output $publishedChecksum
           if ($LASTEXITCODE -ne 0) { throw 'Public checksum download failed' }
           $advertised = ((Get-Content -Raw $publishedChecksum).Trim() -split '\s+')[0]
-          if ($advertised -ne $expected -or (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Public release checksum mismatch' }
+          if (($tagStatus -eq 2 -and $advertised -ne $expected) -or (Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash.ToLowerInvariant() -ne $advertised) { throw 'Public release checksum mismatch' }
+          $updater = Join-Path $env:RUNNER_TEMP 'update-release-readme.mjs'
+          Copy-Item '.github/scripts/update-release-readme.mjs' $updater
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            git fetch origin main
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to fetch main for README update.' }
+            git checkout --detach FETCH_HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to check out main for README update.' }
+            $mainVersion = (Get-Content package.json | ConvertFrom-Json).version
+            if ($mainVersion -ne $v) { throw "Main now has version $mainVersion. Review the README link for $v." }
+            node $updater $v "${{ github.repository }}"
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to update README.' }
+            git diff --quiet -- README.md
+            if ($LASTEXITCODE -eq 0) { break }
+            git add README.md
+            git commit -m "Link the verified Studio $v Windows download"
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to commit README update.' }
+            git push origin HEAD:main
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 3) { throw 'Unable to publish the updated README.' }
+          }
           "## Release verified`n[Download Chess Animation Studio $v for Windows (x64)]($base/${name}?download=1)" >> $env:GITHUB_STEP_SUMMARY

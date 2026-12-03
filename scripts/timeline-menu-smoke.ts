@@ -1114,9 +1114,13 @@ try {
     .poll(() => viewport.evaluate((element) => element.scrollLeft))
     .toBe(0);
 
-  const bands = page.getByRole("group", { name: "Board captions" });
-  await bands.getByRole("button", { name: "Caption above board" }).click();
-  await bands.getByRole("button", { name: "Caption below board" }).click();
+  const previewTools = page.getByRole("group", { name: "Preview tools menu" });
+  for (const name of ["Caption above board", "Caption below board"]) {
+    const caption = page.getByRole("button", { name, exact: true });
+    if (!(await caption.isVisible()))
+      await previewTools.getByRole("button", { name: /^Tools/ }).click();
+    await caption.click();
+  }
   const captioned = await readProject();
   assert.equal(captioned.layouts[captioned.format].captionBands, true);
   const [above, below] = captioned.annotations.slice(-2);

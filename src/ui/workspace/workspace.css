@@ -819,6 +819,8 @@
   align-items: center;
 }
 .source-empty {
+  position: relative;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -830,7 +832,16 @@
 .workspace:has(.preset-drawer):not(.left-hidden) .preview-shell {
   --compact-preview-tools: true;
 }
-@container preview-shell (max-width: 520px) or style(--compact-preview-tools: true) {
+.compact-board-captions {
+  display: none;
+}
+@container preview-shell (max-width: 700px) or style(--compact-preview-tools: true) {
+  .board-caption-buttons {
+    display: none;
+  }
+  .compact-board-captions {
+    display: contents;
+  }
   .viewport-extras .timeline-group-toggle {
     display: inline-flex !important;
   }

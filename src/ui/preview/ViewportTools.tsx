@@ -65,7 +65,7 @@ export function ViewportTools({
       )}
       {addCaption && !fullscreen && (
         <div
-          className="viewport-group"
+          className="viewport-group board-caption-buttons"
           role="group"
           aria-label="Board captions"
         >
@@ -90,6 +90,16 @@ export function ViewportTools({
       >
         {addCaption && (
           <button onClick={() => addCaption()}>Add caption</button>
+        )}
+        {addCaption && !fullscreen && (
+          <div className="compact-board-captions">
+            <button onClick={() => addCaption("above")}>
+              Caption above board
+            </button>
+            <button onClick={() => addCaption("below")}>
+              Caption below board
+            </button>
+          </div>
         )}
         {onCaptionBands && !fullscreen && (
           <button aria-pressed={captionBands} onClick={onCaptionBands}>

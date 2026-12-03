@@ -2,11 +2,10 @@
 
 A desktop editor for animated chess videos. Import a PGN or FEN, shape individual moves, align landings to music, and export MP4.
 
-[Open the 0.2.62 source branch](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/tree/release/studio-0.2.62) · [Editing guide](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/USER_GUIDE.md) · [Version history](#version-history)
+[Open the source on main](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/tree/main) · [Editing guide](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/USER_GUIDE.md) · [Version history](#version-history)
 
 ## Windows downloads
 
-**0.2.62 build status.** The Windows x64 ZIP was built locally and passed checksum and archive integrity checks. The public release remains pending after the preview layout check failed at 150% interface scaling. See the [GitHub build](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/actions/runs/47023687336).
 
 **[Download Chess Animation Studio 0.2.61 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.61/Chess-Animation-Studio-0.2.61-Windows-x64.zip?download=1).** Type or paste your own lyrics, edit individual words and their timing, and generate karaoke captions. Includes a shared Board Marks track with per-move segments. [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.61/Chess-Animation-Studio-0.2.61-Windows-x64.zip.sha256)
 
@@ -173,7 +172,6 @@ Extract the entire ZIP before opening Chess Animation Studio.exe.
 - The duration control keeps the existing intro and outro, moves board marks with their clips, and clears move beat pins. It can include timing-locked moves when selected.
 - The timeline adds a horizontal slider and left/right buttons when it overflows.
 - Caption buttons reserve space above or below the board in the selected output format. Caption text and timing are editable in the inspector.
-- The portable ZIP passed local integrity checks. The public release is pending the preview layout fix.
 
 </details>
 
@@ -486,7 +484,7 @@ Applying **Beat spotlight** now selects **Ease in and out on each beat**. The zo
 - Optional one-click Windows x64 Whisper setup downloads a pinned whisper.cpp executable and tiny English model from GitHub and verifies SHA-256 checksums. Recognition runs locally; recordings are not uploaded. Existing whisper-cli/model installations can also be selected.
 - Caption generation is undoable, preserves manual layers and replaces only captions generated from that timeline's transcript. Saved projects retain transcripts. SRT/VTT cue timing is identified honestly; short phrase timing within cues is estimated.
 
-See [caption usage and validation](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/captions-035/REPORT.md). Windows downloads are added to the README after the packaged validation succeeds. No public release is published by branch pushes.
+See [caption usage and validation](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/captions-035/REPORT.md). Windows downloads are added to the README after the packaged validation succeeds. No public release is published by branch pushes.
 
 </details>
 
@@ -519,7 +517,7 @@ Adds per-shot music ducking in the storyboard inspector: enable, music level, fa
 
 Multiple-caption selection/resizing and transitions are deferred to keep this release focused.
 
-See the [focused engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/ducking-032/REPORT.md) for validation and build status.
+See the [focused engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/ducking-032/REPORT.md) for validation and build status.
 
 </details>
 
@@ -528,7 +526,7 @@ See the [focused engineering report](https://github.com/understandingothers789-p
 
 Adds measured automatic caption wrapping, format-aware safe areas, typography presets, editor guides, and direct caption positioning. Adds a storyboard output waveform with music offset/trim/fade handles, volume automation, editable beats and shot-end alignment. Production checks distinguish blocking configuration errors from layout warnings.
 
-Validation details and limitations: [engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/finishing-031/REPORT.md).
+Validation details and limitations: [engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/finishing-031/REPORT.md).
 
 </details>
 
@@ -543,7 +541,7 @@ Preview, presentation, PNG capture, and MP4 use one deterministic output-to-sour
 
 Uses an idle thumbnail queue borrowing the preview renderer, a bounded 48-image cache, and a four-entry legal-source context cache. Direct cuts are supported; crossfades and audio time stretching are deferred. Source cue envelopes retain their natural pitch and length, clipped to shot boundaries.
 
-See the [A–P engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/storyboard-030/REPORT.md) for validation, screenshots, architecture, measurements, and the verified Windows artifact.
+See the [A–P engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/storyboard-030/REPORT.md) for validation, screenshots, architecture, measurements, and the verified Windows artifact.
 
 </details>
 
@@ -556,7 +554,7 @@ Preview menus distinguish annotations, board squares, and empty background. View
 
 The optional command palette and customizable hover delay are deferred. PNG feedback confirms that the browser download started; final file placement is controlled by the browser or operating system. Camera keyframe channels retain the existing shared project model, while per-format configurations remain separate.
 
-See the [engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/context-menu-029/REPORT.md) for reviewed screenshots, test results, Git verification, and the validated Windows download.
+See the [engineering report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/context-menu-029/REPORT.md) for reviewed screenshots, test results, Git verification, and the validated Windows download.
 
 </details>
 
@@ -567,7 +565,7 @@ Adds category-specific copy/paste, counted chess-aware bulk application, keyboar
 
 The optional command palette is deferred. Context-menu secondary choices use an in-place panel with Back/Left-arrow navigation, rather than pointer-hover flyouts. Existing camera keyframe channels remain shared across output formats; per-format camera configurations stay separate.
 
-See the [contextual editing report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/release/studio-0.2.62/docs/context-menu-028/REPORT.md) for screenshots, test results, Git verification, and the validated Windows download.
+See the [contextual editing report](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/context-menu-028/REPORT.md) for screenshots, test results, Git verification, and the validated Windows download.
 
 </details>
 

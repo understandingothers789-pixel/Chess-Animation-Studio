@@ -6,6 +6,8 @@ A desktop editor for animated chess videos. Import a PGN or FEN, shape individua
 
 ## Windows downloads
 
+**[Download Chess Animation Studio 0.2.62 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.62/Chess-Animation-Studio-0.2.62-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.62/Chess-Animation-Studio-0.2.62-Windows-x64.zip.sha256)
+
 
 **[Download Chess Animation Studio 0.2.61 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.61/Chess-Animation-Studio-0.2.61-Windows-x64.zip?download=1).** Type or paste your own lyrics, edit individual words and their timing, and generate karaoke captions. Includes a shared Board Marks track with per-move segments. [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.61/Chess-Animation-Studio-0.2.61-Windows-x64.zip.sha256)
 

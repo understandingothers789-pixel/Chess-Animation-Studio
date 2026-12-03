@@ -6,8 +6,10 @@ const filename = `Chess-Animation-Studio-${version}-Windows-x64.zip`;
 const asset = `${base}/releases/download/studio-v${version}/${filename}`;
 const downloads = "## Windows downloads\n\n";
 const history = "## Version history\n\n";
-let readme = readFileSync("README.md", "utf8");
-const notes = readFileSync(`docs/releases/${version}.md`, "utf8").trim();
+let readme = readFileSync("README.md", "utf8").replaceAll("\r\n", "\n");
+const notes = readFileSync(`docs/releases/${version}.md`, "utf8")
+  .replaceAll("\r\n", "\n")
+  .trim();
 
 if (!readme.includes(downloads) || !readme.includes(history))
   throw new Error("README release sections are missing.");

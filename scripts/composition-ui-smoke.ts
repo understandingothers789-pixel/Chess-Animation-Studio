@@ -130,6 +130,25 @@ try {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         ),
     );
+  async function clickExposedCaption(id: string) {
+    const caption = page!.locator(`[data-annotation-id="${id}"]`);
+    await expect(caption).toBeVisible();
+    await settleGeometry();
+    const point = await caption.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const samples = [0.5, 0.2, 0.8, 0.05, 0.95];
+      for (const row of samples) {
+        for (const column of samples) {
+          const x = bounds.left + bounds.width * column;
+          const y = bounds.top + bounds.height * row;
+          if (document.elementFromPoint(x, y) === element) return { x, y };
+        }
+      }
+      return null;
+    });
+    assert.ok(point, `Caption ${id} must have a clickable area`);
+    await page!.mouse.click(point.x, point.y);
+  }
   const layer = page.locator('[data-annotation-id="text2"]');
   await expect(layer).toBeVisible();
   await page.locator('[data-annotation-id="source-inherited"]').click();
@@ -549,14 +568,14 @@ try {
     .getByLabel("Output format", { exact: true })
     .selectOption("square");
   await page.getByLabel("Preview zoom", { exact: true }).fill("150");
-  await page.locator('[data-annotation-id="text1"]').click();
+  await clickExposedCaption("text1");
   await expect(page.getByLabel("Shot caption", { exact: true })).toHaveValue(
     "White to move",
   );
   await page.screenshot({ path: `${evidenceDir}/zoom-square.png` });
   await page.getByRole("button", { name: "Reset view", exact: true }).click();
   await page.getByRole("button", { name: "Full preview", exact: true }).click();
-  await page.locator('[data-annotation-id="text0"]').click();
+  await clickExposedCaption("text0");
   await expect(page.locator('[data-annotation-id="text0"]')).toHaveClass(
     /text-selected/,
   );

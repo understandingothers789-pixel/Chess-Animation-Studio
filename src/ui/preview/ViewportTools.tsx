@@ -1,3 +1,4 @@
+import type { QuickCaptionPosition } from "../../core/captions/safeAreas";
 import { ControlGroup } from "../timeline/ControlGroup";
 
 export type Viewport = {
@@ -14,6 +15,8 @@ export const initialViewport: Viewport = {
 };
 export function ViewportTools({
   addCaption,
+  captionBands,
+  onCaptionBands,
   inspectBoard,
   transcript,
   view,
@@ -27,7 +30,9 @@ export function ViewportTools({
   playing = false,
   toggle,
 }: {
-  addCaption?: () => void;
+  addCaption?: (position?: QuickCaptionPosition) => void;
+  captionBands?: boolean;
+  onCaptionBands?: () => void;
   inspectBoard?: () => void;
   transcript?: () => void;
   captionGuides?: boolean;
@@ -58,12 +63,39 @@ export function ViewportTools({
           Board detail
         </button>
       )}
+      {addCaption && !fullscreen && (
+        <div
+          className="viewport-group"
+          role="group"
+          aria-label="Board captions"
+        >
+          <button
+            title="Add a caption at the playhead and make room above the board"
+            onClick={() => addCaption("above")}
+          >
+            Caption above board
+          </button>
+          <button
+            title="Add a caption at the playhead and make room below the board"
+            onClick={() => addCaption("below")}
+          >
+            Caption below board
+          </button>
+        </div>
+      )}
       <ControlGroup
         label="Tools"
         name="Preview tools menu"
         className="viewport-extras"
       >
-        {addCaption && <button onClick={addCaption}>Add caption</button>}
+        {addCaption && (
+          <button onClick={() => addCaption()}>Add caption</button>
+        )}
+        {onCaptionBands && !fullscreen && (
+          <button aria-pressed={captionBands} onClick={onCaptionBands}>
+            Room for captions
+          </button>
+        )}
         {transcript && (
           <button onClick={transcript}>Captions & transcript</button>
         )}

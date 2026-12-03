@@ -31,6 +31,8 @@ type Context = {
   report: (message: string) => void;
   addToStoryboard?: (ids: string[]) => void;
   bulk?: (sourceId: string, kind: SettingsKind) => void;
+  selectAllMoves: () => void;
+  openFitGame: () => void;
   seek: (time: number) => void;
   viewportWidth: number;
   setZoom: Dispatch<SetStateAction<number>>;
@@ -54,6 +56,8 @@ export function timelineCommands({
   report,
   bulk,
   addToStoryboard,
+  selectAllMoves,
+  openFitGame,
   seek,
   viewportWidth,
   setZoom,
@@ -72,7 +76,10 @@ export function timelineCommands({
     danger = false,
   ) => actions.push({ label, run, disabled, danger });
   if (menu) {
-    const m = p.moves[menu.index];
+    if (menu.track === "move" || menu.track === "header:move") {
+      add("Select all moves", selectAllMoves, !p.moves.length);
+      add("Fit game to duration…", openFitGame, !p.moves.length);
+    }
     if (menu.track.startsWith("header:")) {
       const track = menu.track.slice(7);
       add("Open track settings…", () =>

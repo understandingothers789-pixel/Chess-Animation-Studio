@@ -3,6 +3,8 @@ import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { duration, segments } from "../src/core/timeline";
+import type { Project } from "../src/core/project";
 const port = "5187",
   origin = `http://127.0.0.1:${port}`;
 const server = spawn(
@@ -1056,6 +1058,77 @@ try {
     `Expected broad transformed square coverage, got ${picks}`,
   );
   console.log(`Verified ${picks} transformed board-square picks.`);
+  const readProject = () =>
+    page.evaluate<Project>(() => (window as any).__state.project);
+  const beforeFit = await readProject();
+  await page.locator(".move-clip").first().click({ button: "right" });
+  await page
+    .getByRole("menuitem", { name: "Select all moves", exact: true })
+    .click();
+  await expect(page.locator(".move-clip.checked")).toHaveCount(
+    beforeFit.moves.length,
+  );
+  await page.locator(".move-clip").first().click({ button: "right" });
+  await page
+    .getByRole("menuitem", { name: "Fit game to duration…", exact: true })
+    .click();
+  const fit = page.getByRole("dialog", { name: "Fit game to duration" });
+  await expect(fit).toBeVisible();
+  await fit.getByRole("button", { name: "60 seconds", exact: true }).click();
+  await expect(fit.getByLabel("Total duration (seconds)")).toHaveValue("60");
+  await fit.getByLabel("Total duration (seconds)").fill("42.5");
+  const includeLocked = fit.getByRole("checkbox", {
+    name: /^Include .* timing-locked/,
+  });
+  if (await includeLocked.count()) await includeLocked.check();
+  await fit.getByRole("button", { name: "Fit game", exact: true }).click();
+  await expect(fit).toHaveCount(0);
+  const fitted = await readProject();
+  assert.ok(Math.abs(duration(fitted) - 42.5) < 1e-6);
+  const clips = segments(fitted);
+  assert.ok(
+    clips.every(
+      (clip) =>
+        Math.abs(
+          clip.end -
+            clip.start -
+            (42.5 - fitted.lead - fitted.tail) / clips.length,
+        ) < 1e-6,
+    ),
+  );
+  await expect(page.locator(".move-clip.checked")).toHaveCount(clips.length);
+
+  const viewport = page.locator(".timeline-scroll");
+  await expect(
+    page.getByRole("slider", { name: "Timeline horizontal scroll" }),
+  ).toBeVisible();
+  await viewport.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await page.getByRole("button", { name: "Scroll timeline right" }).click();
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Scroll timeline left" }).click();
+  await expect
+    .poll(() => viewport.evaluate((element) => element.scrollLeft))
+    .toBe(0);
+
+  const bands = page.getByRole("group", { name: "Board captions" });
+  await bands.getByRole("button", { name: "Caption above board" }).click();
+  await bands.getByRole("button", { name: "Caption below board" }).click();
+  const captioned = await readProject();
+  assert.equal(captioned.layouts[captioned.format].captionBands, true);
+  const [above, below] = captioned.annotations.slice(-2);
+  assert.equal(above.layout.placement, "upper-caption");
+  assert.equal(below.layout.placement, "lower-third");
+  await expect(
+    page.locator(`[data-annotation-id="${above.id}"]`).first(),
+  ).toBeVisible();
+  await expect(
+    page.locator(`[data-annotation-id="${below.id}"]`).first(),
+  ).toBeVisible();
+
   assert.deepEqual(errors, []);
   console.log(
     "Timeline menus: clip targeting, edits, locks, deep links, saved visibility, keyboard and viewport checks passed.",

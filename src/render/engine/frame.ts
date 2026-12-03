@@ -1,3 +1,4 @@
+import { boardCaptionBands } from "../../core/captions/safeAreas";
 import { squareVideoEnd } from "../../core/introVideo";
 import { captureImpact } from "./impact";
 import {
@@ -72,20 +73,36 @@ export function evaluateRenderFrame(
           (e.jam?.envelope ?? 0) * (e.jam?.settings.focus ?? 0),
         )
       : null,
-    viewH = crop
+    baseViewH = crop
       ? gameFraming
         ? Math.min(h, Math.round((w * 7) / 8))
         : crop.viewH
       : square
         ? w
         : h,
-    viewY = crop
+    baseViewY = crop
       ? gameFraming
-        ? Math.round((h - viewH) * (1 - p.shorts.position))
+        ? Math.round((h - baseViewH) * (1 - p.shorts.position))
         : crop.viewY
       : square
         ? Math.round((h - w) / 2 + (bg.y * w) / 8)
         : 0;
+  const captionBands = !!bg.captionBands;
+  const bottom = Math.round(h * boardCaptionBands.bottom);
+  const top = Math.round(h * boardCaptionBands.top);
+  const viewH = captionBands
+    ? Math.max(1, Math.min(baseViewH, h - top - bottom))
+    : baseViewH;
+  const viewY = captionBands
+    ? Math.max(
+        bottom,
+        Math.min(
+          h - top - viewH,
+          Math.round(baseViewY + (baseViewH - viewH) / 2),
+        ),
+      )
+    : baseViewY;
+  if (crop && captionBands) crop.halfY = (crop.halfX * viewH) / w;
   if (gameFraming && crop) {
     crop.halfX = ((p.gameViewWidth / 2) * 1.45) / Math.max(0.1, e.camera.zoom);
     crop.halfY = (crop.halfX * viewH) / w;
@@ -118,6 +135,7 @@ export function evaluateRenderFrame(
     gameFraming,
     short,
     square,
+    captionBands,
     crop,
     viewH,
     viewY,

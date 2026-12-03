@@ -5,6 +5,7 @@ import {
   describeHit,
   setBeatTime,
 } from "../core/beatMarkers";
+import { FitGameDialog } from "./timeline/FitGameDialog";
 import { BulkEditPanel } from "./timeline/BulkEditPanel";
 import type { AnnotationStyle } from "./commands/annotationCommands";
 import {
@@ -47,6 +48,8 @@ export function Timeline({
   report,
   inspect,
   addToStoryboard,
+  selectAllMoves,
+  fitGame,
 }: {
   project: Project;
   fps: number;
@@ -61,6 +64,8 @@ export function Timeline({
     modifiers?: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
   ) => void;
   contextSelect: (index: number) => void;
+  selectAllMoves: () => void;
+  fitGame: (seconds: number, includeLocked: boolean) => void;
   seek: (t: number) => void;
   edit: Edit;
   clipboard: { current: SettingsClipboard | null };
@@ -73,6 +78,8 @@ export function Timeline({
     sourceId: string;
     kind: SettingsKind;
   } | null>(null);
+  const [showFitGame, setShowFitGame] = useState(false);
+  const [horizontalScroll, setHorizontalScroll] = useState({ left: 0, max: 0 });
   const [menu, setMenu] = useState<TimelineTarget | null>(null);
   useEffect(() => {
     if (
@@ -88,6 +95,7 @@ export function Timeline({
   }, [p]);
   useEffect(() => {
     setBulk(null);
+    setShowFitGame(false);
   }, [p.id]);
   const copied = clipboard;
   const annotationStyle = useRef<AnnotationStyle | null>(null);
@@ -129,6 +137,23 @@ export function Timeline({
     width = Math.max(1, length * 52 * zoom),
     pixels = length > 0 ? width / length : 0,
     x = (t: number) => t * pixels;
+  const readScroll = () => {
+    const viewport = host.current;
+    if (!viewport) return;
+    const left = Math.round(viewport.scrollLeft);
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    setHorizontalScroll((old) =>
+      old.left === left && old.max === max ? old : { left, max },
+    );
+  };
+  useEffect(() => {
+    const viewport = host.current;
+    if (!viewport) return;
+    readScroll();
+    const observer = new ResizeObserver(readScroll);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [width]);
   const cues = useMemo(() => {
     const active = introSelected ? undefined : seq[selected];
     if (!active) return [];
@@ -304,6 +329,8 @@ export function Timeline({
         preview,
         report,
         addToStoryboard,
+        selectAllMoves,
+        openFitGame: () => setShowFitGame(true),
         bulk: (sourceId, kind) => setBulk({ sourceId, kind }),
         seek,
         viewportWidth: host.current?.clientWidth ?? 760,
@@ -413,6 +440,13 @@ export function Timeline({
           >
             Fit timeline
           </button>
+          <button
+            disabled={!p.moves.length}
+            title="Give every move an equal share of the total video duration"
+            onClick={() => setShowFitGame(true)}
+          >
+            Fit game to duration…
+          </button>
           <select
             aria-label="Toggle timeline track"
             title="Show or hide a timeline track without changing the composition."
@@ -491,6 +525,13 @@ export function Timeline({
           </label>
         </ControlGroup>
       </header>
+      {showFitGame && (
+        <FitGameDialog
+          project={p}
+          apply={fitGame}
+          close={() => setShowFitGame(false)}
+        />
+      )}
       {bulk && (
         <BulkEditPanel
           project={p}
@@ -564,7 +605,7 @@ export function Timeline({
             </button>
           ))}
         </div>
-        <div className="timeline-scroll" ref={host}>
+        <div className="timeline-scroll" ref={host} onScroll={readScroll}>
           <div
             className="tracks"
             style={{ width }}
@@ -823,10 +864,50 @@ export function Timeline({
           </div>
         </div>
       </div>
-      <footer>
-        Right-click a clip or track for options · Drag clip right edge to resize
-        · Alt bypasses snapping · Double-click empty music lane to add a beat
-      </footer>
+      {horizontalScroll.max > 0 ? (
+        <div className="timeline-horizontal">
+          <span>Scroll timeline</span>
+          <button
+            type="button"
+            aria-label="Scroll timeline left"
+            disabled={horizontalScroll.left <= 0}
+            onClick={() =>
+              host.current?.scrollBy({ left: -host.current.clientWidth * 0.8 })
+            }
+          >
+            ←
+          </button>
+          <input
+            aria-label="Timeline horizontal scroll"
+            title="Scroll left or right through the timeline."
+            aria-description="Scroll left or right through the timeline."
+            type="range"
+            min={0}
+            max={horizontalScroll.max}
+            value={horizontalScroll.left}
+            onChange={(event) => {
+              if (host.current)
+                host.current.scrollLeft = event.target.valueAsNumber;
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Scroll timeline right"
+            disabled={horizontalScroll.left >= horizontalScroll.max}
+            onClick={() =>
+              host.current?.scrollBy({ left: host.current.clientWidth * 0.8 })
+            }
+          >
+            →
+          </button>
+        </div>
+      ) : (
+        <footer>
+          Right-click a clip or track for options · Drag clip right edge to
+          resize · Alt bypasses snapping · Double-click empty music lane to add
+          a beat
+        </footer>
+      )}
     </section>
   );
 }

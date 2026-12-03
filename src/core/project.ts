@@ -934,6 +934,7 @@ export const projectSchema = z.object({
       x: n(-3, 3),
       y: n(-4, 4),
       zoom: n(0.6, 1.5),
+      captionBands: z.boolean().optional(),
       background: z.enum(["solid", "gradient", "particles", "image"]),
       image: str.nullable(),
     }),

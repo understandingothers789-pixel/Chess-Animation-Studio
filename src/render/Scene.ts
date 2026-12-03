@@ -272,7 +272,7 @@ export class Scene {
           outputs: ["scene-color"],
           render: (c) => {
             if (c.titleCard) return;
-            if (c.square || c.short) {
+            if (c.square || c.short || c.captionBands) {
               this.root.visible = false;
               lighting.moveLight.visible = false;
               r.clearDepth();

@@ -7,6 +7,13 @@ export const placements = [
   "social-safe",
 ] as const;
 export type Placement = (typeof placements)[number];
+
+export const boardCaptionBands = { top: 0.18, bottom: 0.22 };
+export const quickCaptionPositions = {
+  above: { y: 0.115, placement: "upper-caption" },
+  below: { y: 0.835, placement: "lower-third" },
+} as const;
+export type QuickCaptionPosition = keyof typeof quickCaptionPositions;
 export function safeDefaults(format: Format, preset: Placement) {
   const vertical = format === "vertical" || format === "square-in-vertical";
   return {

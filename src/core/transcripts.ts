@@ -1,3 +1,7 @@
+import {
+  quickCaptionPositions,
+  type QuickCaptionPosition,
+} from "./captions/safeAreas";
 import { annotation, type Annotation } from "./annotations";
 import type { Project, PlaybackMode } from "./project";
 import {
@@ -250,19 +254,35 @@ export function correctLyrics(t: Transcript, lyrics: string): Transcript {
   });
 }
 
-export function quickCaption(time: number, end: number): Annotation {
+export function quickCaption(
+  time: number,
+  end: number,
+  position?: QuickCaptionPosition,
+): Annotation {
   if (!Number.isFinite(end) || end < 0.05)
     throw Error(
       "Add a shot or extend the composition before adding a caption.",
     );
   const start = Math.max(0, Math.min(time, end - 0.05));
+  const caption = annotation("caption", start);
+  const preset = position ? quickCaptionPositions[position] : undefined;
   return {
-    ...annotation("caption", start),
+    ...caption,
+    ...(preset
+      ? {
+          size: 42,
+          layout: {
+            ...caption.layout,
+            placement: preset.placement,
+            maxLines: 2,
+          },
+        }
+      : {}),
     text: "Your caption",
     end: Math.min(end, start + 3),
     entrance: "none",
     exit: "none",
-    y: 0.82,
+    y: preset?.y ?? 0.82,
   };
 }
 export function replaceTranscript(p: Project, t: Transcript) {

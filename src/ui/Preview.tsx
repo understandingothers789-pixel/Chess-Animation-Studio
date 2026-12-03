@@ -1,3 +1,4 @@
+import type { QuickCaptionPosition } from "../core/captions/safeAreas";
 import {
   arrangeTextGroup,
   groupMembers,
@@ -27,6 +28,7 @@ export function Preview({
   thumbnailPort,
   onGraphicsChanged,
   onAddCaption,
+  onCaptionBands,
   onTranscript,
   onAddMove,
   onAddPosition,
@@ -54,7 +56,8 @@ export function Preview({
   drawing?: boolean;
   thumbnailPort?: ThumbnailPort;
   onGraphicsChanged: () => void;
-  onAddCaption?: () => void;
+  onAddCaption?: (position?: QuickCaptionPosition) => void;
+  onCaptionBands?: () => void;
   onTranscript?: () => void;
   onAddMove?: () => void;
   onAddPosition?: () => void;
@@ -594,6 +597,8 @@ export function Preview({
             : undefined
         }
         addCaption={onAddCaption}
+        captionBands={!!project.layouts[project.format].captionBands}
+        onCaptionBands={onCaptionBands}
         transcript={onTranscript}
         captionGuides={captionGuides}
         onCaptionGuides={() => setCaptionGuides((v) => !v)}

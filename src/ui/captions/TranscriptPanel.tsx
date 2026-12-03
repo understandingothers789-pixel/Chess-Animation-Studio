@@ -1,3 +1,4 @@
+import type { QuickCaptionPosition } from "../../core/captions/safeAreas";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project, PlaybackMode } from "../../core/project";
 import type { Settings } from "../../bridge";
@@ -41,7 +42,7 @@ export function TranscriptPanel({
   setSettings: (s: Settings) => void;
   seek: (n: number) => void;
   toggle: () => void;
-  addCaption: () => void;
+  addCaption: (position?: QuickCaptionPosition) => void;
   importAudio: () => Promise<void>;
   close: () => void;
 }) {
@@ -177,6 +178,18 @@ export function TranscriptPanel({
         >
           Add caption at playhead
         </button>
+        {(["above", "below"] as const).map((position) => (
+          <button
+            key={position}
+            disabled={busy || end < 0.05}
+            onClick={() => {
+              addCaption(position);
+              close();
+            }}
+          >
+            Caption {position} board
+          </button>
+        ))}
         <button
           disabled={busy}
           onClick={() =>

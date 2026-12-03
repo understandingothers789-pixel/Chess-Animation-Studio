@@ -648,3 +648,58 @@
   outline: 2px solid #aeca96;
   outline-offset: -2px;
 }
+
+.timeline-scroll {
+  scrollbar-width: none;
+}
+.timeline-horizontal {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--border);
+  background: #1a2b20;
+  color: var(--ink);
+  font-size: var(--text-meta);
+}
+.timeline-horizontal input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+}
+.timeline-horizontal button {
+  padding: 0 8px;
+  min-height: 24px;
+}
+.fit-game-dialog {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #1c2d22;
+  color: var(--ink);
+  padding: 20px;
+  width: min(410px, calc(100vw - 32px));
+}
+.fit-game-dialog::backdrop {
+  background: #0009;
+}
+.fit-game-dialog form,
+.fit-game-dialog label {
+  display: grid;
+  gap: 8px;
+}
+.fit-game-dialog form {
+  gap: 12px;
+}
+.fit-game-dialog :is(h2, p) {
+  margin: 0;
+}
+.fit-game-dialog .fit-game-locked {
+  display: flex;
+  align-items: center;
+}
+.fit-game-locked input {
+  width: auto;
+}

@@ -318,5 +318,9 @@ export function Color({
     </label>
   );
 }
-export const clock = (s: number) =>
-  `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(2).padStart(5, "0")}`;
+export const clock = (s: number) => {
+  const centiseconds = Math.round(s * 100);
+  const minutes = Math.floor(centiseconds / 6000);
+  const seconds = (centiseconds % 6000) / 100;
+  return `${String(minutes).padStart(2, "0")}:${seconds.toFixed(2).padStart(5, "0")}`;
+};

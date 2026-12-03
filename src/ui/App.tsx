@@ -7,6 +7,8 @@ import { normalizeMusicRange } from "../core/audio/timing";
 import { MoveFrames } from "./preview/MoveFrames";
 import { TranscriptPanel } from "./captions/TranscriptPanel";
 import { quickCaption } from "../core/transcripts";
+import type { QuickCaptionPosition } from "../core/captions/safeAreas";
+import { fitGameDuration } from "../core/fitGameDuration";
 import type { Annotation } from "../core/annotations";
 import "./storyboard/storyboard.css";
 import { StoryMusic } from "./storyboard/StoryMusic";
@@ -398,6 +400,17 @@ export function App() {
     },
     [seek],
   );
+  const selectAllMoves = () => {
+    setIntroSelected(false);
+    setChecked(new Set(p.moves.map((move) => move.id)));
+  };
+  const fitSourceGame = (seconds: number, includeLocked: boolean) => {
+    const fitted = fitGameDuration(p, seconds, includeLocked);
+    stop();
+    replace(fitted);
+    selectAllMoves();
+    message(`Fit ${fitted.moves.length} moves into ${seconds} seconds.`);
+  };
   const contextSelect = useCallback(
     (index: number) => {
       const move = latest.current.moves[index];
@@ -1318,18 +1331,30 @@ export function App() {
     if (shotId && !p.storyboard.shots.some((s) => s.id === shotId))
       setShotId(p.storyboard.shots[0]?.id ?? null);
   }, [p.storyboard]);
-  const addQuickCaption = () => {
+  const addQuickCaption = (position?: QuickCaptionPosition) => {
     try {
       const length =
         modeRef.current === "storyboard"
           ? (currentStory?.shot.duration ?? 0)
           : presentationDuration(p, "source");
-      const a = quickCaption(annotationTime, length);
+      const a = quickCaption(annotationTime, length, position);
       if (modeRef.current === "storyboard" && currentStory) {
         setShotId(currentStory.shot.id);
         shotIdRef.current = currentStory.shot.id;
       }
-      annotationEdit("Add caption at playhead", (d) => d.annotations.push(a));
+      stop();
+      edit("Add caption at playhead", (d) => {
+        const target =
+          modeRef.current === "storyboard"
+            ? d.storyboard.shots.find(
+                (shot) => shot.id === currentStory?.shot.id,
+              )
+            : d;
+        if (!target) return;
+        target.annotations.push(a);
+        if (position) d.layouts[d.format].captionBands = true;
+      });
+      if (a.start < annotationTime) seek(time + a.start - annotationTime);
       selectVisualAnnotation(a.id);
       setAnnotationFocus((n) => n + 1);
     } catch (e) {
@@ -2145,6 +2170,12 @@ export function App() {
               selectedAnnotation={annotationId}
               selectedAnnotations={annotationIds}
               onAddCaption={addQuickCaption}
+              onCaptionBands={() =>
+                edit("Toggle room for captions", (d) => {
+                  const layout = d.layouts[d.format];
+                  layout.captionBands = !layout.captionBands;
+                })
+              }
               onTranscript={() => {
                 stop();
                 setTranscriptOpen(true);
@@ -2427,6 +2458,8 @@ export function App() {
               fps={fps}
               addToStoryboard={addToStoryboard}
               contextSelect={contextSelect}
+              selectAllMoves={selectAllMoves}
+              fitGame={fitSourceGame}
               clipboard={clipboard}
               report={message}
               preview={(index) => {

@@ -12,6 +12,14 @@ Historical screenshots and validation reports are in the GitHub repository.
 
 Extract the portable ZIP and open Chess Animation Studio.exe. The application works locally. Configure FFmpeg in Files before exporting; Stockfish is optional. Online opening lookups are optional and can fail without preventing editing or export.
 
+## Fit a full game and add board captions
+
+Right-click any move in **Full Game** and choose **Select all moves** or **Fit game to duration…**. Pick **30 seconds**, **60 seconds**, or enter a custom duration. The intro and outro count toward the total. Each move gets an equal clip length, including its holds and effects. Board marks travel with their moves. Music and text keep their timeline positions, and move beat pins are cleared. Use **Undo** to restore the prior timing.
+
+When the timeline extends past the window, use the **Scroll timeline** slider or its arrow buttons. **Fit timeline** changes the view zoom only.
+
+In the preview, use **Caption above board** or **Caption below board** to add text at the playhead. These buttons reserve room in the current output format. Edit the text and duration in the inspector. **Tools → Room for captions** controls the extra space.
+
 ## Storyboard ideas
 
 - Open **Story templates → Puzzle Challenge**, choose a countdown length, and preview the three shots. The countdown holds the position until the move plays. Edit the numbers and answer caption in the shot's text layers.

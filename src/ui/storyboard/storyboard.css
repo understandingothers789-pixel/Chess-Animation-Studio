@@ -701,3 +701,13 @@
 @media (max-width: 600px) {
   .story-draft-preview { grid-template-columns: 1fr; }
 }
+
+.shot-strip::-webkit-scrollbar:horizontal,
+.story-timeline-tools::-webkit-scrollbar:horizontal {
+  height: 12px;
+}
+.shot-strip::-webkit-scrollbar-thumb,
+.story-timeline-tools::-webkit-scrollbar-thumb {
+  background: #81996f;
+  border: 2px solid #142016;
+}

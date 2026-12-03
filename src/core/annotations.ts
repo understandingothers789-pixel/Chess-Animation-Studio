@@ -27,8 +27,24 @@ export const captionSettings = z.object({
 export const annotationSchema = z
   .object({
     id: z.string().max(100),
+    lyric: z
+      .object({
+        text: z.string().max(500),
+        color: z.string().regex(/^#[0-9a-f]{6}$/i),
+        words: z
+          .array(
+            z.object({
+              from: finite(0, 500).int(),
+              to: finite(1, 500).int(),
+              start: z.number().finite(),
+              end: z.number().finite(),
+            }),
+          )
+          .max(12),
+      })
+      .optional(),
     transcriptId: z.string().max(100).optional(),
-    kind: z.enum(["arrow", "circle", "text", "caption"]),
+    kind: z.enum(["arrow", "circle", "square", "text", "caption"]),
     from: z.string().regex(/^[a-h][1-8]$/),
     to: z.string().regex(/^[a-h][1-8]$/),
     text: z.string().max(500),
@@ -57,6 +73,35 @@ export const annotationSchema = z
     message: "Annotation end must follow its start",
   });
 export type Annotation = z.infer<typeof annotationSchema>;
+export type BoardMarkKind = "arrow" | "circle" | "square";
+export function isBoardMark(kind: Annotation["kind"]): kind is BoardMarkKind {
+  return kind === "arrow" || kind === "circle" || kind === "square";
+}
+export function activeLyricWord(a: Annotation, time: number) {
+  if (!a.lyric || a.lyric.text !== a.text) return;
+  const local = time - a.start;
+  for (let i = a.lyric.words.length - 1; i >= 0; i--) {
+    const word = a.lyric.words[i];
+    if (local + 1e-8 >= word.start && local < word.end - 1e-8) return word;
+  }
+}
+
+export function remapLyric(
+  a: Annotation,
+  start: number,
+  map: (time: number) => number,
+) {
+  return (
+    a.lyric && {
+      ...a.lyric,
+      words: a.lyric.words.map((word) => ({
+        ...word,
+        start: map(a.start + word.start) - start,
+        end: map(a.start + word.end) - start,
+      })),
+    }
+  );
+}
 export function annotationOpacity(a: Annotation, time: number) {
   if (a.hidden || time < a.start || time >= a.end) return 0;
   const ramp = (n: number) =>

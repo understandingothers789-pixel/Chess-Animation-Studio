@@ -1,3 +1,4 @@
+import { segments } from "../src/core/timeline";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -113,8 +114,8 @@ try {
   await page.waitForFunction(
     () => (window as any).__scene?.current?.e?.index === 2,
   );
-  async function clickSquare(square: string) {
-    const point = await page.evaluate(async (square) => {
+  function squarePoint(square: string) {
+    return page.evaluate(async (square) => {
       const scene = (window as any).__scene;
       const index = (Number(square[1]) - 1) * 8 + square.charCodeAt(0) - 97;
       const camera = scene.cameras.camera;
@@ -133,6 +134,9 @@ try {
         throw Error("Could not locate " + square);
       return { x, y };
     }, square);
+  }
+  async function clickSquare(square: string) {
+    const point = await squarePoint(square);
     await page.mouse.click(point.x, point.y);
   }
   await clickSquare("g1");
@@ -156,9 +160,68 @@ try {
   assert.equal((await state()).moves[2].effect.preMoveMeme?.asset, "reaction");
   await lines.selectOption("1");
   await expect.poll(async () => (await state()).moves.at(-1)?.san).toBe("Ne2");
+  await page.getByRole("button", { name: "Board draw", exact: true }).click();
+  const from = await squarePoint("e2");
+  const to = await squarePoint("e4");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+  const marks = page.getByRole("region", { name: "Board marks track" });
+  await expect(
+    marks.getByRole("button").filter({ hasText: "e2 → e4" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Square", exact: true }).click();
+  await clickSquare("d4");
+  await expect
+    .poll(async () =>
+      (await state()).annotations.map(({ kind, from, to }) => [kind, from, to]),
+    )
+    .toEqual([
+      ["arrow", "e2", "e4"],
+      ["square", "d4", "d4"],
+    ]);
+  await expect(marks.locator(".annotation-track")).toHaveCount(1);
+  await expect(marks.locator(".annotation-track > button")).toHaveCount(2);
+  const drawn = await state();
+  const mark = drawn.annotations[1];
+  const move = segments(drawn).find(
+    ({ start, end }) => mark.start >= start && mark.start < end,
+  );
+  assert.ok(move);
+  assert.equal(mark.end, move.end);
+  await expect(marks.getByText("Ne2", { exact: true })).toBeAttached();
+  const end = (await state()).annotations[1].end;
+  await marks
+    .getByRole("slider", { name: "square end time" })
+    .press("ArrowRight");
+  await expect
+    .poll(async () => (await state()).annotations[1].end)
+    .toBeCloseTo(end + 0.05);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Board draw", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await page
+    .getByRole("button", { name: "Storyboard mode", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "+ Position hold", exact: true })
+    .click();
+  await page.waitForFunction(() => (window as any).__scene?.current?.shot);
+  await page.getByRole("button", { name: "Board draw", exact: true }).click();
+  await page.getByRole("button", { name: "Circle", exact: true }).click();
+  await clickSquare("e4");
+  await expect
+    .poll(async () => (await state()).storyboard.shots[0]?.annotations[0]?.kind)
+    .toBe("circle");
+  await expect(
+    marks.getByRole("slider", { name: "circle end time" }),
+  ).toBeVisible();
+  assert.equal((await state()).annotations.length, 2);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: move context meme dialog, upload, board branch, Undo/Redo, and original Opera Game restoration.",
+    "PASS: move context meme dialog, upload, board branch, Undo/Redo, original Opera Game restoration, and timed board marks in both modes.",
   );
 } finally {
   await browser?.close();

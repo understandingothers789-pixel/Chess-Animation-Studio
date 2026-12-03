@@ -1,3 +1,4 @@
+import type { BoardMarkKind } from "../../core/annotations";
 import { viewLine } from "../../core/chess";
 import { useEffect, useMemo, useState } from "react";
 import type { Project, StoryboardShot } from "../../core/project";
@@ -38,7 +39,7 @@ export function ShotInspector({
   annotationIds?: string[];
   setAnnotationId: (id: string, additive?: boolean) => void;
   previewTransition: (id: string) => void;
-  draw: (kind: "arrow" | "circle" | null) => void;
+  draw: (kind: BoardMarkKind | null) => void;
 }) {
   const s = p.storyboard.shots.find((s) => s.id === id),
     entry = compileStoryboard(p).shots.find((e) => e.shot.id === id);

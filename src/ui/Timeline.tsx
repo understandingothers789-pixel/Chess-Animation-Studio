@@ -1,3 +1,4 @@
+import { isBoardMark } from "../core/annotations";
 import {
   activeBeats,
   beatInMusic,
@@ -734,16 +735,18 @@ export function Timeline({
               className="annotation-track"
               hidden={hiddenTracks.includes("annotation")}
             >
-              {p.annotations.map((a) => (
-                <AnnotationRegion
-                  key={a.id}
-                  a={a}
-                  pixels={pixels}
-                  snap={snap}
-                  seek={seek}
-                  edit={edit}
-                />
-              ))}
+              {p.annotations
+                .filter((a) => !isBoardMark(a.kind))
+                .map((a) => (
+                  <AnnotationRegion
+                    key={a.id}
+                    a={a}
+                    pixels={pixels}
+                    snap={snap}
+                    seek={seek}
+                    edit={edit}
+                  />
+                ))}
             </div>
             <div
               data-track="music"

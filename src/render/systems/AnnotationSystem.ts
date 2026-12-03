@@ -1,7 +1,11 @@
 import * as T from "three";
 import type { Project } from "../../core/project";
 import { xy } from "../../core/chess";
-import { annotationOpacity, type Annotation } from "../../core/annotations";
+import {
+  activeLyricWord,
+  annotationOpacity,
+  type Annotation,
+} from "../../core/annotations";
 import type { RenderFrame } from "../engine/frame";
 import { captionCache } from "../../core/captions/layout";
 export class AnnotationSystem {
@@ -76,7 +80,24 @@ export class AnnotationSystem {
         let geometry: T.BufferGeometry;
         if (a.kind === "circle")
           geometry = new T.RingGeometry(0.43, 0.43 + a.width, 64);
-        else {
+        else if (a.kind === "square") {
+          const outline = new T.Shape();
+          const inner = new T.Path();
+          const edge = 0.46,
+            inset = edge - a.width;
+          outline.moveTo(-edge, -edge);
+          outline.lineTo(edge, -edge);
+          outline.lineTo(edge, edge);
+          outline.lineTo(-edge, edge);
+          outline.closePath();
+          inner.moveTo(-inset, -inset);
+          inner.lineTo(-inset, inset);
+          inner.lineTo(inset, inset);
+          inner.lineTo(inset, -inset);
+          inner.closePath();
+          outline.holes.push(inner);
+          geometry = new T.ShapeGeometry(outline);
+        } else {
           const length = Math.hypot(tx - x, ty - y);
           const shape = new T.Shape();
           const w = a.width;
@@ -192,7 +213,14 @@ export class AnnotationSystem {
         ctx.translate(-x, -y);
       }
       ctx.fillStyle = a.background;
-      ctx.fillRect(left, y - height / 2, width, height);
+      if (a.lyric) {
+        ctx.save();
+        ctx.globalAlpha *= 0.86;
+        ctx.beginPath();
+        ctx.roundRect(left, y - height / 2, width, height, size * 0.22);
+        ctx.fill();
+        ctx.restore();
+      } else ctx.fillRect(left, y - height / 2, width, height);
       if (a.shadow) {
         ctx.shadowColor = "#000000";
         ctx.shadowBlur = size * 0.2;
@@ -200,10 +228,39 @@ export class AnnotationSystem {
       ctx.fillStyle = a.color;
       ctx.strokeStyle = "#08120b";
       ctx.lineWidth = size * 0.08;
+      const active = activeLyricWord(a, c.annotationTime);
+      let cursor = 0;
       lines.forEach((line, i) => {
         const ly = y + (i - (lines.length - 1) / 2) * layout.lineHeight;
         if (a.outline) ctx.strokeText(line, x, ly);
         ctx.fillText(line, x, ly);
+        if (!active) return;
+        const letters = [...line.matchAll(/\S/g)];
+        const first = letters[Math.max(0, active.from - cursor)]?.index;
+        const last =
+          letters[Math.min(letters.length, active.to - cursor) - 1]?.index;
+        cursor += letters.length;
+        if (first === undefined || last === undefined || first > last) return;
+        const width = ctx.measureText(line).width;
+        const origin =
+          x -
+          width * (a.align === "center" ? 0.5 : a.align === "right" ? 1 : 0);
+        const highlightLeft =
+          origin + ctx.measureText(line.slice(0, first)).width;
+        const highlightRight =
+          origin + ctx.measureText(line.slice(0, last + 1)).width;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(
+          highlightLeft - 0.5,
+          ly - layout.lineHeight / 2,
+          highlightRight - highlightLeft + 1,
+          layout.lineHeight,
+        );
+        ctx.clip();
+        ctx.fillStyle = a.lyric!.color;
+        ctx.fillText(line, x, ly);
+        ctx.restore();
       });
       ctx.restore();
     }

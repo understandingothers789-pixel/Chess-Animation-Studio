@@ -10,6 +10,9 @@ import {
   replaceTranscript,
   generateTranscriptCaptions,
   alignNarrationTranscript,
+  correctLyrics,
+  addManualLyrics,
+  type TranscriptCaptionStyle,
 } from "../../core/transcripts";
 import { presentationDuration } from "../../core/storyboard";
 import "./transcript.css";
@@ -51,12 +54,25 @@ export function TranscriptPanel({
     [busy, setBusy] = useState(false),
     [task, setTask] = useState(""),
     [size, setSize] = useState(5),
+    [style, setStyle] = useState<TranscriptCaptionStyle>("standard"),
+    [highlight, setHighlight] = useState("#FFD26A"),
+    [lyrics, setLyrics] = useState(""),
+    [manual, setManual] = useState(""),
+    [manualStart, setManualStart] = useState(() => String(time)),
+    [manualEnd, setManualEnd] = useState(() =>
+      String(Math.min(time + 2, presentationDuration(p, mode))),
+    ),
+    [replaceAllLyrics, setReplaceAllLyrics] = useState(false),
+    [guide, setGuide] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
     [follow, setFollow] = useState(true),
     [draft, setDraft] = useState<TimedWord | null>(null);
   const t = p.transcripts?.find((t) => t.mode === mode),
     end = presentationDuration(p, mode);
+  const transcriptionAudio = p.assets.find(
+    (a) => a.kind === "audio" && a.id === (guide || p.music.asset),
+  );
   useEffect(() => {
     alive.current = true;
     dialog.current?.showModal();
@@ -115,11 +131,11 @@ export function TranscriptPanel({
     visible = filtered.slice(currentPage * 250, (currentPage + 1) * 250);
   const phraseResult = useMemo(() => {
     try {
-      return { phrases: t ? captionPhrases(t, size) : [], error: "" };
+      return { phrases: t ? captionPhrases(t, size, style) : [], error: "" };
     } catch (e) {
       return { phrases: [], error: (e as Error).message };
     }
-  }, [t, size]);
+  }, [t, size, style]);
   const phrases = phraseResult.phrases;
   const cues = t?.words.some((w) => w.timing === "cue"),
     outside =
@@ -276,6 +292,51 @@ export function TranscriptPanel({
           adjust the transcript offset and regenerate captions.
         </p>
         <div className="transcript-actions">
+          <label>
+            Transcription audio
+            <select
+              aria-label="Transcription audio"
+              value={guide}
+              disabled={busy}
+              onChange={(event) => setGuide(event.target.value)}
+            >
+              <option value="">Current soundtrack</option>
+              {p.assets
+                .filter(
+                  (asset) =>
+                    asset.kind === "audio" && asset.id !== p.music.asset,
+                )
+                .map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            disabled={busy}
+            onClick={() =>
+              perform(async () => {
+                const asset = await window.studio.importAsset("audio");
+                if (!asset || !alive.current) return;
+                if (p.assets.length >= 150)
+                  throw Error("This project already has 150 local assets.");
+                edit("Import vocal guide", (draft) => {
+                  draft.assets.push(asset);
+                });
+                setGuide(asset.id);
+              })
+            }
+          >
+            Import vocal guide
+          </button>
+        </div>
+        <p className="hint">
+          For rap, use a vocal-only recording that starts at the same point as
+          the song. Studio applies the soundtrack trim and offset to its
+          transcript.
+        </p>
+        <div className="transcript-actions">
           <button disabled={busy} onClick={() => perform(importAudio)}>
             Import narration soundtrack
           </button>
@@ -284,11 +345,11 @@ export function TranscriptPanel({
               busy ||
               !settings.whisper ||
               !settings.whisperModel ||
-              !p.music.asset
+              !transcriptionAudio
             }
             onClick={() =>
               perform(async () => {
-                const asset = p.assets.find((a) => a.id === p.music.asset);
+                const asset = transcriptionAudio;
                 if (!asset)
                   throw Error("Relink the narration soundtrack first.");
                 setBusy(true);
@@ -334,6 +395,99 @@ export function TranscriptPanel({
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      <details open={!t}>
+        <summary>Enter lyrics manually</summary>
+        <p className="hint">
+          Type or paste the exact lyrics. Choose the time range for a line or
+          verse. Words are spaced evenly to start, and you can fine-tune their
+          timestamps below.
+        </p>
+        <textarea
+          aria-label="Manual lyrics"
+          value={manual}
+          rows={4}
+          onChange={(e) => setManual(e.target.value)}
+        />
+        <div className="transcript-actions">
+          <label>
+            Start (seconds)
+            <input
+              type="number"
+              aria-label="Manual lyric start"
+              step="0.01"
+              min="0"
+              value={manualStart}
+              onChange={(e) => setManualStart(e.target.value)}
+            />
+          </label>
+          <button onClick={() => setManualStart(String(time))}>
+            Start at playhead
+          </button>
+          <label>
+            End (seconds)
+            <input
+              type="number"
+              aria-label="Manual lyric end"
+              step="0.01"
+              min="0"
+              value={manualEnd}
+              onChange={(e) => setManualEnd(e.target.value)}
+            />
+          </label>
+          <button onClick={() => setManualEnd(String(time))}>
+            End at playhead
+          </button>
+        </div>
+        {t && (
+          <label>
+            <input
+              type="checkbox"
+              checked={replaceAllLyrics}
+              onChange={(e) => setReplaceAllLyrics(e.target.checked)}
+            />{" "}
+            Replace entire transcript
+          </label>
+        )}
+        <button
+          disabled={
+            busy || !manual.trim() || manualStart === "" || manualEnd === ""
+          }
+          onClick={() =>
+            perform(() => {
+              const next = addManualLyrics(
+                replaceAllLyrics ? undefined : t,
+                mode,
+                manual,
+                Number(manualStart),
+                Number(manualEnd),
+                end,
+              );
+              edit("Enter manual lyrics", (draft) =>
+                replaceTranscript(draft, next),
+              );
+              setManual("");
+              setReplaceAllLyrics(false);
+              setDraft(null);
+              setQuery("");
+              setFollow(true);
+              setPage(0);
+              setStyle("karaoke");
+              setSize(3);
+              setNotice(
+                "Manual lyrics saved. Review the timing, then generate karaoke captions.",
+              );
+            })
+          }
+        >
+          Save manual lyrics
+        </button>
+        {t && (
+          <p className="hint">
+            Saving replaces words that overlap the selected time range. Generate
+            captions to apply the edited lyrics.
+          </p>
+        )}
+      </details>
       {t && (
         <>
           <div className="transcript-actions">
@@ -360,6 +514,32 @@ export function TranscriptPanel({
               />
             </label>
             <label>
+              Caption style
+              <select
+                aria-label="Transcript caption style"
+                value={style}
+                onChange={(event) => {
+                  const next = event.target.value as TranscriptCaptionStyle;
+                  setStyle(next);
+                  setSize(next === "karaoke" ? 3 : 5);
+                }}
+              >
+                <option value="standard">Short captions</option>
+                <option value="karaoke">Rap karaoke · word highlight</option>
+              </select>
+            </label>
+            {style === "karaoke" && (
+              <label>
+                Active word color
+                <input
+                  type="color"
+                  aria-label="Active word color"
+                  value={highlight}
+                  onChange={(event) => setHighlight(event.target.value)}
+                />
+              </label>
+            )}
+            <label>
               Words per caption
               <select
                 aria-label="Words per caption"
@@ -382,7 +562,13 @@ export function TranscriptPanel({
                   edit.begin();
                   try {
                     edit("Generate transcript captions", (d) => {
-                      count = generateTranscriptCaptions(d, t, size).count;
+                      count = generateTranscriptCaptions(
+                        d,
+                        t,
+                        size,
+                        style,
+                        highlight,
+                      ).count;
                     });
                   } finally {
                     edit.end();
@@ -393,7 +579,9 @@ export function TranscriptPanel({
                 })
               }
             >
-              Generate short captions
+              {style === "karaoke"
+                ? "Generate karaoke captions"
+                : "Generate short captions"}
             </button>
           </div>
           <p className="hint">
@@ -401,6 +589,36 @@ export function TranscriptPanel({
             including manual edits to those captions. Other text layers are
             kept. {phrases.length} phrases planned.
           </p>
+          <details>
+            <summary>Correct with written lyrics</summary>
+            <p className="hint">
+              Paste lyrics in recording order with one word for each timestamp.
+              Use this to fix spelling or chess terms when the word count
+              matches.
+            </p>
+            <textarea
+              aria-label="Written lyrics"
+              value={lyrics}
+              onChange={(event) => setLyrics(event.target.value)}
+              rows={4}
+            />
+            <button
+              disabled={!lyrics.trim() || busy}
+              onClick={() =>
+                perform(() => {
+                  const corrected = correctLyrics(t, lyrics);
+                  edit("Correct transcript lyrics", (draft) =>
+                    replaceTranscript(draft, corrected),
+                  );
+                  setNotice(
+                    "Lyrics corrected. Generate captions to apply the changes.",
+                  );
+                })
+              }
+            >
+              Replace words and keep timing
+            </button>
+          </details>
           {phraseResult.error && (
             <p role="alert" className="danger">
               {phraseResult.error}

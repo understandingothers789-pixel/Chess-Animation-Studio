@@ -1,3 +1,4 @@
+import { isBoardMark, type BoardMarkKind } from "../../core/annotations";
 import { CaptionControls } from "../captions/CaptionControls";
 import {
   annotationSchema,
@@ -25,7 +26,7 @@ export function AnnotationEditor({
   selected: string | null;
   selectedIds?: string[];
   onSelect: (id: string, additive?: boolean) => void;
-  onDraw: (kind: "arrow" | "circle" | null) => void;
+  onDraw: (kind: BoardMarkKind | null) => void;
 }) {
   const a = p.annotations.find((a) => a.id === selected);
   const patch = (v: Partial<Annotation>) =>
@@ -37,20 +38,18 @@ export function AnnotationEditor({
     <section className="annotation-editor">
       <h3>Explanations</h3>
       <p className="hint">
-        Draw arrows with two square clicks; circles with one. Click text in the
-        preview to move it; drag its side handle to resize wrapping. Alt
-        bypasses snapping.
+        Draw arrows with two square clicks. Draw circles and square outlines
+        with one. Click text in the preview to move it; drag its side handle to
+        resize wrapping. Alt bypasses snapping.
       </p>
       <div className="button-row">
-        {(["arrow", "circle", "text", "caption"] as const)
-          .filter(
-            (kind) => allowBoard || (kind !== "arrow" && kind !== "circle"),
-          )
+        {(["arrow", "circle", "square", "text", "caption"] as const)
+          .filter((kind) => allowBoard || !isBoardMark(kind))
           .map((kind) => (
             <button
               key={kind}
               onClick={() => {
-                if (kind === "arrow" || kind === "circle") {
+                if (isBoardMark(kind)) {
                   onSelect("");
                   onDraw(kind);
                 } else {
@@ -101,7 +100,11 @@ export function AnnotationEditor({
         {p.annotations.map((a) => (
           <option key={a.id} value={a.id}>
             {a.kind} · {a.start.toFixed(1)}s ·{" "}
-            {a.kind === "arrow" ? a.from + " → " + a.to : a.text.slice(0, 25)}
+            {a.kind === "arrow"
+              ? a.from + " → " + a.to
+              : isBoardMark(a.kind)
+                ? a.kind + " · " + a.from
+                : a.text.slice(0, 25)}
           </option>
         ))}
       </select>
@@ -168,13 +171,7 @@ export function AnnotationEditor({
                 {dir < 0 ? "Send backward" : "Bring forward"}
               </button>
             ))}
-            <button
-              onClick={() =>
-                onDraw(
-                  a.kind === "arrow" || a.kind === "circle" ? a.kind : null,
-                )
-              }
-            >
+            <button onClick={() => onDraw(isBoardMark(a.kind) ? a.kind : null)}>
               Edit placement
             </button>
             <button

@@ -165,7 +165,7 @@ if (transcript) {
     "Export transcript fixture",
     "storyboard",
   );
-  generateTranscriptCaptions(p, t, 5);
+  generateTranscriptCaptions(p, t, 3, "karaoke");
   assert.ok(p.storyboard.shots.every((s) => s.annotations.length > 0));
   assert.ok(
     p.storyboard.shots.every((s) =>

@@ -34,6 +34,7 @@ export function Preview({
   time,
   assets,
   onSquare,
+  onBoardDrag,
   onError,
   onCompositionPoint,
   playing,
@@ -61,6 +62,7 @@ export function Preview({
   time: number;
   assets: Record<string, string>;
   onSquare: (square: string) => void;
+  onBoardDrag?: (from: string, to: string) => void;
   onReport?: (message: string) => void;
   onPause?: () => void;
   edit?: Edit;
@@ -72,7 +74,7 @@ export function Preview({
   onError: (message: string) => void;
   onContextAnnotation?: (
     square: string,
-    kind: "arrow" | "circle" | "text",
+    kind: "arrow" | "circle" | "square" | "text",
     x: number,
     y: number,
   ) => void;
@@ -143,6 +145,8 @@ export function Preview({
   const queueDraw = useRef<() => void>(() => {});
   const reportError = useRef(onError);
   reportError.current = onError;
+  const boardDrag = useRef<string | null>(null);
+  const consumedDrag = useRef(false);
   const click = useRef(onSquare);
   click.current = onSquare;
   useEffect(() => {
@@ -501,6 +505,14 @@ export function Preview({
               },
             },
             {
+              id: "board.square",
+              label: "Add square outline",
+              run: () => {
+                prepareAnnotation();
+                onContextAnnotation?.(menu.square!, "square", menu.px, menu.py);
+              },
+            },
+            {
               id: "board.text",
               label: "Add text callout…",
               run: () => {
@@ -668,7 +680,7 @@ export function Preview({
           }
         }}
         onPointerDown={(e) => {
-          if ((view.pan && e.button === 0) || e.button === 1) {
+          if ((view.pan && !drawing && e.button === 0) || e.button === 1) {
             e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
             panDrag.current = {
@@ -706,7 +718,29 @@ export function Preview({
             ref={canvas}
             data-drawing={drawing || undefined}
             tabIndex={0}
+            onPointerDown={(e) => {
+              consumedDrag.current = false;
+              if (!onBoardDrag || e.button !== 0 || e.altKey) return;
+              boardDrag.current =
+                scene.current?.pick(e.clientX, e.clientY) ?? null;
+              if (!boardDrag.current) return;
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              const from = boardDrag.current;
+              boardDrag.current = null;
+              if (!from) return;
+              const to = scene.current?.pick(e.clientX, e.clientY);
+              if (to === from) return;
+              consumedDrag.current = true;
+              if (to) onBoardDrag?.(from, to);
+            }}
+            onLostPointerCapture={() => {
+              boardDrag.current = null;
+            }}
             onClick={(e) => {
+              if (consumedDrag.current) return;
               if (e.altKey) {
                 const r = e.currentTarget.getBoundingClientRect();
                 onCompositionPoint?.(
@@ -715,8 +749,8 @@ export function Preview({
                 );
                 return;
               }
-              if (view.pan || e.button === 1) return;
-              onSelectAnnotation?.("");
+              if ((!drawing && view.pan) || e.button === 1) return;
+              if (!drawing) onSelectAnnotation?.("");
               const square = scene.current?.pick(e.clientX, e.clientY);
               if (square) click.current(square);
             }}

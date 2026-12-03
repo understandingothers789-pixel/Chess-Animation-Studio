@@ -1287,3 +1287,27 @@ summary:focus-visible {
 
 .threat-targets { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
 .threat-targets label { display: inline-flex; align-items: center; gap: .3rem; }
+
+.board-draw-tools { padding: 0 .45rem; }
+.board-marks-track { min-width: 0; padding: .3rem .55rem; background: #192923; }
+.board-marks-track > small { margin-left: .65rem; }
+.board-marks-scroll { overflow: auto; max-height: 100px; }
+.board-marks-time { position: relative; min-width: 100%; }
+.board-mark-beat, .board-mark-playhead {
+  position: absolute; z-index: 2; width: 1px; top: 0; bottom: 0; pointer-events: none;
+}
+.board-mark-beat { background: #bdad6970; }
+.board-mark-playhead { background: #f9db83; }
+.timeline-hidden .board-marks-track { display: none; }
+.board-mark-move {
+  position: absolute;
+  inset-block: 0;
+  padding: 0 .3rem;
+  border-inline-start: 1px solid #b8d2bf55;
+  color: #adc7b5;
+  font-size: 11px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

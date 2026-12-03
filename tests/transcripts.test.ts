@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { blank, parseProject } from "../src/core/project";
-import { annotation } from "../src/core/annotations";
+import { activeLyricWord, annotation } from "../src/core/annotations";
 import { titleShot, compileStoryboard } from "../src/core/storyboard";
 import {
   parseTranscript,
@@ -9,6 +9,8 @@ import {
   replaceTranscript,
   quickCaption,
   alignNarrationTranscript,
+  correctLyrics,
+  addManualLyrics,
 } from "../src/core/transcripts";
 import { importPgn } from "../src/core/chess";
 import { shotFromMove } from "../src/core/storyboard";
@@ -194,4 +196,91 @@ it("supports soundtrack offsets, clipping and quick captions at the end of a sho
   expect(a.end).toBe(3);
   expect(a.entrance).toBe("none");
   expect(() => quickCaption(0, 0)).toThrow();
+});
+
+it("preserves word highlighting through a storyboard cut and save/reopen", () => {
+  const p = blank();
+  p.storyboard.shots = [titleShot(p, "Setup", 1), titleShot(p, "Mate", 1)];
+  const transcript = parseTranscript(
+    JSON.stringify({
+      words: [
+        { word: "shrink", start: 0.6, end: 0.88 },
+        { word: "the", start: 0.9, end: 1.12 },
+        { word: "box", start: 1.12, end: 1.45 },
+      ],
+    }),
+    "Rap",
+    "storyboard",
+  );
+  generateTranscriptCaptions(p, transcript, 3, "karaoke", "#FFC457");
+  const [first, second] = parseProject(
+    JSON.parse(JSON.stringify(p)),
+  ).storyboard.shots.map((shot) => shot.annotations.find((a) => a.lyric)!);
+  expect(first.text).toBe("shrink the box");
+  expect(second.text).toBe(first.text);
+  expect(activeLyricWord(first, 0.7)).toMatchObject({ from: 0, to: 6 });
+  expect(activeLyricWord(second, 0.03)).toMatchObject({ from: 6, to: 9 });
+  expect(activeLyricWord(second, 0.12)).toMatchObject({ from: 9, to: 12 });
+  expect(
+    activeLyricWord({ ...second, text: "Edited phrase" }, 0.12),
+  ).toBeUndefined();
+});
+
+it("corrects words from a verified lyric sheet without shifting their timecodes", () => {
+  const original = parseTranscript(input, "Rap", "source");
+  const words = original.words.map(({ text }) => text);
+  words[0] = "checkmate";
+  const corrected = correctLyrics(original, words.join("\n"));
+  expect(corrected.words[0]).toEqual({
+    ...original.words[0],
+    text: "checkmate",
+  });
+  expect(() => correctLyrics(original, "wrong count")).toThrow(
+    /11 timed words/,
+  );
+});
+
+it("creates lyrics from scratch and replaces a range with a different word count", () => {
+  const manual = addManualLyrics(
+    undefined,
+    "source",
+    "shrink box now",
+    1,
+    4,
+    6,
+  );
+  expect(
+    manual.words.map(({ text, start, end }) => [text, start, end]),
+  ).toEqual([
+    ["shrink", 1, 2],
+    ["box", 2, 3],
+    ["now", 3, 4],
+  ]);
+  const corrected = addManualLyrics(
+    { ...manual, offset: -0.5 },
+    "source",
+    "close the box",
+    0.5,
+    2.5,
+    6,
+  );
+  expect(corrected.words.map(({ text }) => text)).toEqual([
+    "close",
+    "the",
+    "box",
+    "now",
+  ]);
+  expect(corrected.words.at(-1)!.start + corrected.offset).toBe(2.5);
+  const early = addManualLyrics(
+    { ...manual, offset: 2 },
+    "source",
+    "start",
+    0,
+    1,
+    6,
+  );
+  expect(early.words[1].start + early.offset).toBe(3);
+  expect(() =>
+    addManualLyrics(undefined, "storyboard", "late", 6, 7, 6),
+  ).toThrow(/inside/);
 });

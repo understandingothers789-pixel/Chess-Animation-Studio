@@ -84,6 +84,12 @@ Use **Add animation or effect → Threat Reveal** to draw newly opened attack li
 
 Choose **Add animation or effect → Piece Afterimages** for fading silhouettes that follow the piece’s position, turn, and size. In **Effects → Piece Afterimages**, adjust count, spacing, opacity, fade, and color, then use **View afterimages in preview** to inspect the motion. The silhouettes fade before the landing and can be used alongside a follow-up.
 
+## Draw board marks
+
+Seek to the lyric or soundtrack cue, then click **Board draw** above the preview. Drag an **Arrow** between two squares or click its endpoints. Click a square with **Square** or **Circle** selected to outline it. Press **Escape** to leave drawing mode.
+
+Each mark gets a clip in the shared **Board marks** track at the bottom. Move labels divide the track into segments. New marks start at the playhead and end with the current move by default. Drag the clip to move it or use its end handles to change when it appears and disappears. Gold ticks show soundtrack beats. Clip edges snap to nearby beats while dragging. Hold **Alt** for free timing. In Storyboard, the marks belong to their shots and follow them when reordered.
+
 ## Contextual editing and hover menus
 
 Right-click a move, camera clip, effect clip, annotation, or music/beat lane for commands that apply to that object. Hover a submenu arrow for a side-opening flyout; the parent stays highlighted. Click also opens it. Arrow keys navigate, Right opens a child, Left returns, Enter chooses, and Escape closes. Shift+F10 opens the focused clip's menu. On constrained layouts, Back returns to the previous level.
@@ -109,6 +115,16 @@ Import a music file in Music and wait for decoding. Pause/restart playback after
 Source-timed markers follow source trim and project offset edits. Corrections update their source-time anchor. Preview timing arrangement shows how many moves can land on usable markers while respecting locks and 0.5–5 second duration limits. Apply is one undoable edit; Cancel preserves the project. A move may also choose a specific enabled landing marker. If it is unreachable within the limits, it is left unmatched.
 
 Import local sound effects, select one, preview it, and assign it to a move landing. Cue offsets are relative to that landing; volume and sound bus remain adjustable. Music, chess sounds and effect sounds have separate volume controls. Automatic chess cues use original synthesized sounds.
+
+## Rap karaoke captions
+
+Open **Captions & transcript** and import word-timed lyrics or transcribe locally with Whisper. For a dense mix, click **Import vocal guide** and choose a vocal-only file with the same starting point as the soundtrack. The guide supplies timestamps while the original song stays in the mix.
+
+Choose **Rap karaoke · word highlight** and then **Generate karaoke captions**. The default is three words per phrase, with a bright active word and a dark, rounded background in the vertical safe area. Change the active word color or phrase size before generating. Seek by clicking words in the transcript. SRT and WebVTT highlights use estimated timing within each cue. Use word-timed JSON or correct the individual timestamps for precise lyric hits.
+
+Use **Enter lyrics manually** to write the lyrics without transcription. Set a start and end for the line or verse, then save it. Studio spaces the words evenly as a first pass. Click any word to refine its text and exact timestamps. To repair a transcript where Whisper missed or added words, save your corrected line over the affected time range. **Replace entire transcript** starts the transcript over with your wording. Generate karaoke captions after editing.
+
+**Correct with written lyrics** replaces words while retaining their timestamps when the lyric sheet has one word for each timed word in the same order. If recognition skipped or added a word, import a verified word-timed file for that passage before generating.
 
 ## Formats and atmosphere
 

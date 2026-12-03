@@ -1,3 +1,4 @@
+import { boardMarkSegments } from "../core/boardMarkSegments";
 import type { RecoverySummary } from "../bridge";
 import { audioEvents } from "../core/audioEvents";
 import { storyboardDuckEnvelope } from "../core/audio/ducking";
@@ -29,7 +30,8 @@ import { pasteSettings, type SettingsClipboard } from "../core/editing";
 import { Transport } from "./transport/Transport";
 import { ExportDialog } from "./export/ExportDialog";
 import { AnnotationEditor } from "./annotations/AnnotationEditor";
-import { annotation } from "../core/annotations";
+import { annotation, type BoardMarkKind } from "../core/annotations";
+import { BoardMarksTrack } from "./timeline/BoardMarksTrack";
 import { PresetBrowser } from "./presets/PresetBrowser";
 import { useWorkspace, WorkspaceBar, Splitter } from "./workspace/Workspace";
 import { settingHelp } from "./help";
@@ -156,7 +158,8 @@ export function App() {
   const [annotationId, setAnnotationId] = useState<string | null>(null);
   const [annotationIds, setAnnotationIds] = useState<string[]>([]);
   useEffect(() => setAnnotationIds([]), [mode, shotId]);
-  const [drawing, setDrawing] = useState<"arrow" | "circle" | null>(null);
+  const [drawing, setDrawing] = useState<BoardMarkKind | null>(null);
+  const [boardMode, setBoardMode] = useState(false);
   const annotationFrom = useRef<string | null>(null);
   const [presetDraft, setPresetDraft] = useState<{
     project: Project;
@@ -720,6 +723,7 @@ export function App() {
       )
         return;
       if (e.key === "Escape") {
+        setBoardMode(false);
         setDrawing(null);
         annotationFrom.current = null;
         setPicked(null);
@@ -1023,6 +1027,7 @@ export function App() {
     setSelected(index);
     setChecked(new Set(id ? [id] : []));
     setPicked(null);
+    setBoardMode(false);
     setDrawing(null);
     annotationFrom.current = null;
     setIntroSelected(false);
@@ -1076,6 +1081,7 @@ export function App() {
   function switchMode(next: PlaybackMode, applyLayout = true) {
     if (next === modeRef.current) return;
     clearPresetPreview();
+    setBoardMode(false);
     setDrawing(null);
     annotationFrom.current = null;
     if (modeRef.current === "source") sourceClock.current = timeRef.current;
@@ -1462,6 +1468,65 @@ export function App() {
         : [],
     );
   }, [p]);
+  function newBoardMark(kind: BoardMarkKind) {
+    const offset = currentStory?.start ?? 0;
+    const length = currentStory?.shot.duration ?? presentationDuration(p);
+    const segment = boardMarkSegments(p, mode).find(
+      ({ start, end }) => time >= start && time < end,
+    );
+    const limit = Math.min(
+      length,
+      segment ? segment.end - offset : annotationTime + 1.5,
+    );
+    const start = Math.max(0, Math.min(annotationTime, limit - 0.001));
+    return {
+      ...annotation(kind, start),
+      end: Math.max(start + 0.001, limit),
+      entrance: "none" as const,
+      exit: "none" as const,
+    };
+  }
+
+  function finishBoardMark(kind: BoardMarkKind, from: string, to: string) {
+    if (kind === "arrow" && from === to) return;
+    if (
+      mode === "storyboard" &&
+      (!currentStory || currentStory.shot.kind === "title-card")
+    )
+      return;
+    const existing = boardMode
+      ? undefined
+      : currentAnnotations.find(
+          (a) => a.id === annotationId && a.kind === kind,
+        );
+    const a = existing ? { ...existing } : newBoardMark(kind);
+    a.from = from;
+    a.to = to;
+    annotationEdit("Draw board mark", (draft) => {
+      if (existing)
+        Object.assign(draft.annotations.find((v) => v.id === a.id)!, a);
+      else draft.annotations.push(a);
+    });
+    selectVisualAnnotation(a.id);
+    annotationFrom.current = null;
+    if (!boardMode) setDrawing(null);
+    message("Board mark added to the timeline.");
+  }
+
+  function chooseBoardTool(kind: BoardMarkKind | null) {
+    stop();
+    setPicked(null);
+    annotationFrom.current = null;
+    setBoardMode(kind !== null);
+    setDrawing(kind);
+    if (kind)
+      message(
+        kind === "arrow"
+          ? "Drag between squares or click both arrow endpoints."
+          : "Click a square to outline it.",
+      );
+  }
+
   const end = presentationDuration(p, mode),
     progressBusy =
       !!exportProgress &&
@@ -2021,9 +2086,44 @@ export function App() {
               }
             />
           </div>
+          <div
+            className="board-draw-tools button-row"
+            role="group"
+            aria-label="Board drawing tools"
+          >
+            <button
+              aria-pressed={boardMode}
+              disabled={
+                mode === "storyboard" &&
+                (!currentStory || currentStory.shot.kind === "title-card")
+              }
+              onClick={() => chooseBoardTool(boardMode ? null : "arrow")}
+            >
+              Board draw
+            </button>
+            {boardMode &&
+              (["arrow", "square", "circle"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  aria-pressed={drawing === kind}
+                  onClick={() => chooseBoardTool(kind)}
+                >
+                  {kind === "arrow"
+                    ? "Arrow"
+                    : kind === "square"
+                      ? "Square"
+                      : "Circle"}
+                </button>
+              ))}
+          </div>
           <div className="preview-area">
             <Preview
               drawing={drawing !== null}
+              onBoardDrag={
+                drawing === "arrow"
+                  ? (from, to) => finishBoardMark("arrow", from, to)
+                  : undefined
+              }
               mode={mode}
               thumbnailPort={thumbnailPort}
               onGraphicsChanged={graphicsChanged}
@@ -2084,6 +2184,7 @@ export function App() {
                   });
               }}
               onContextAnnotation={(sq, kind, x, y) => {
+                setBoardMode(false);
                 stop();
                 setPicked(null);
                 workspace.patch({ hideRight: false });
@@ -2106,7 +2207,10 @@ export function App() {
                       ? (resolveStoryboardFrame(p, timeRef.current)
                           ?.localTime ?? 0)
                       : timeRef.current;
-                  const a = annotation(kind, localTime);
+                  const a =
+                    kind === "text"
+                      ? annotation(kind, localTime)
+                      : newBoardMark(kind);
                   a.from = sq;
                   a.to = sq;
                   a.x = x;
@@ -2134,24 +2238,7 @@ export function App() {
                   message("Click the arrow destination square.");
                   return;
                 }
-                const existing = currentAnnotations.find(
-                  (a) => a.id === annotationId && a.kind === drawing,
-                );
-                const a = existing
-                  ? structuredClone(existing)
-                  : annotation(drawing, annotationTime);
-                a.from = annotationFrom.current ?? sq;
-                a.to = sq;
-                annotationEdit("Draw annotation", (p) => {
-                  if (existing)
-                    Object.assign(p.annotations.find((v) => v.id === a.id)!, a);
-                  else p.annotations.push(a);
-                });
-                setAnnotationId(a.id);
-                setAnnotationIds([a.id]);
-                annotationFrom.current = null;
-                setDrawing(null);
-                message("Annotation added.");
+                finishBoardMark(drawing, annotationFrom.current ?? sq, sq);
               }}
               onError={(s) => {
                 setStatus(s);
@@ -2364,6 +2451,7 @@ export function App() {
                   if (!move) return;
                   contextSelect(index);
                   setPicked(null);
+                  setBoardMode(false);
                   setDrawing(null);
                   annotationFrom.current = null;
                   setMemeMoveId(move.id);
@@ -2395,6 +2483,15 @@ export function App() {
               edit={edit}
             />
           )}
+          <BoardMarksTrack
+            project={p}
+            mode={mode}
+            time={time}
+            end={end}
+            edit={storyEdit}
+            seek={seek}
+            select={selectVisualAnnotation}
+          />
         </main>
         <Splitter
           label="Right inspector width"
@@ -2439,6 +2536,7 @@ export function App() {
               annotationIds={annotationIds}
               setAnnotationId={selectVisualAnnotation}
               draw={(kind) => {
+                setBoardMode(false);
                 const entry = compileStoryboard(p).shots.find(
                   (s) => s.shot.id === shotId,
                 );
@@ -2462,6 +2560,7 @@ export function App() {
                   selectedIds={annotationIds}
                   onSelect={selectVisualAnnotation}
                   onDraw={(kind) => {
+                    setBoardMode(false);
                     setDrawing(kind);
                     annotationFrom.current = null;
                     message(

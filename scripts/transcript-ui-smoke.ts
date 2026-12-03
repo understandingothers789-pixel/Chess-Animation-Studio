@@ -245,6 +245,83 @@ try {
     .click();
   assert.deepEqual((await state()).annotations, fixture.annotations);
   assert.deepEqual((await state()).moves, fixture.moves);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page
+    .getByRole("button", { name: "Captions & transcript", exact: true })
+    .click();
+  await page.getByText("Correct with written lyrics", { exact: true }).click();
+  await page
+    .getByLabel("Written lyrics", { exact: true })
+    .fill("Shrink the box four five six seven eight nine ten");
+  await page
+    .getByRole("button", { name: "Replace words and keep timing", exact: true })
+    .click();
+  await page
+    .getByLabel("Transcript caption style", { exact: true })
+    .selectOption("karaoke");
+  await page
+    .getByRole("button", { name: "Generate karaoke captions", exact: true })
+    .click();
+  const withLyrics = await state();
+  assert.equal(
+    withLyrics.storyboard.shots[0].annotations.find((a: any) => a.lyric)?.text,
+    "Shrink the box",
+  );
+  const pixelRanges = await page.evaluate(async (project) => {
+    const { Scene } = await import("/src/render/Scene.ts" as string);
+    const scene = new Scene(document.createElement("canvas"));
+    await scene.ready;
+    try {
+      const colorAt = (time: number) => {
+        scene.render(project, time, 360, 640, "vertical", "storyboard");
+        const pixels = scene.rgba();
+        let total = 0,
+          x = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (
+            pixels[i] > 220 &&
+            pixels[i] - pixels[i + 1] > 12 &&
+            pixels[i] - pixels[i + 2] > 55
+          ) {
+            total++;
+            x += (i / 4) % 360;
+          }
+        }
+        return { total, center: x / total };
+      };
+      return [colorAt(0.3), colorAt(0.7), colorAt(1.1), colorAt(0.3)];
+    } finally {
+      scene.dispose();
+    }
+  }, withLyrics);
+  assert(pixelRanges.slice(0, 3).every((range) => range.total > 10));
+  assert(
+    pixelRanges[0].center < pixelRanges[1].center &&
+      pixelRanges[1].center < pixelRanges[2].center,
+  );
+  assert.deepEqual(pixelRanges[0], pixelRanges[3]);
+  await page.getByText("Enter lyrics manually", { exact: true }).click();
+  await page
+    .getByLabel("Manual lyrics", { exact: true })
+    .fill("Shrink it tight");
+  await page.getByLabel("Manual lyric start", { exact: true }).fill("0");
+  await page.getByLabel("Manual lyric end", { exact: true }).fill("1.6");
+  await page.getByLabel("Replace entire transcript", { exact: true }).check();
+  await page
+    .getByRole("button", { name: "Save manual lyrics", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Generate karaoke captions", exact: true })
+    .click();
+  assert.deepEqual(
+    (await state()).transcripts[0].words.map((word: any) => word.text),
+    ["Shrink", "it", "tight"],
+  );
+  assert.equal(
+    (await state()).storyboard.shots[0].annotations.find((a: any) => a.lyric)
+      ?.text,
+    "Shrink it tight",
+  );
   assert.deepEqual(errors, []);
   console.log(
     "PASS: quick caption, timed transcript import, precise word seek, short phrases across shots, generated-caption selection, Undo/Redo, save/reopen, offset, search, word edits, cue warnings, regeneration and source preservation",

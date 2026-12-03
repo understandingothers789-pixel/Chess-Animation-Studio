@@ -1,7 +1,12 @@
 import { animationPreset } from "./animationPresets";
 import { beatEventTime } from "./beatPins";
 import { outputBeats } from "./beatMarkers";
-import { annotation, annotationOpacity, type Annotation } from "./annotations";
+import {
+  annotation,
+  annotationOpacity,
+  remapLyric,
+  type Annotation,
+} from "./annotations";
 import { buildGame, viewLine, type Game } from "./chess";
 import {
   compileTimeline,
@@ -297,6 +302,8 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
           ...beat,
           time: shot.trimStart + (beat.time - start - shot.preHold) * rate,
         }));
+      const mapAnnotationTime = (time: number) =>
+        shot.preHold + (time - a - shot.trimStart) / rate;
       if (shot.inheritAnnotations && !issue)
         projection.annotations = [
           ...p.annotations
@@ -331,6 +338,11 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
               end: Math.min(
                 shot.duration - shot.postHold,
                 shot.preHold + (ann.end - a - shot.trimStart) / rate,
+              ),
+              lyric: remapLyric(
+                ann,
+                Math.max(shot.preHold, mapAnnotationTime(ann.start)),
+                mapAnnotationTime,
               ),
               fade: Math.min(5, ann.fade / rate),
             })),
@@ -382,6 +394,7 @@ export function compileStoryboard(p: Project): CompiledStoryboard {
               ...ann,
               id: `source-${ann.id}`,
               start: 0,
+              lyric: undefined,
               end: shot.duration,
               fade: 0,
               entrance: "none" as const,
@@ -680,6 +693,7 @@ export function replayShot(
     .map((layer) => ({
       ...layer,
       start: remap(layer.start),
+      lyric: remapLyric(layer, remap(layer.start), remap),
       end: remap(Math.min(layer.end, original.duration)),
       fade: Math.min(
         5,

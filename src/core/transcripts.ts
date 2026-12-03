@@ -116,7 +116,7 @@ export function parseTranscript(
 }
 /** Cue-only words share cue bounds. Estimate phrase timing within that cue only;
  * never label these estimates as individual speech-word timestamps. */
-export function captionPhrases(t: Transcript, maxWords = 5): Phrase[] {
+function timedPhrases(t: Transcript, maxWords: number, pause: number) {
   if (!Number.isInteger(maxWords) || maxWords < 1 || maxWords > 12)
     throw Error("Choose 1–12 words per caption.");
   const adjusted: TimedWord[] = [];
@@ -143,11 +143,12 @@ export function captionPhrases(t: Transcript, maxWords = 5): Phrase[] {
       });
     i = j;
   }
-  const result: Phrase[] = [];
+  const result: (Phrase & { words: TimedWord[] })[] = [];
   let batch: TimedWord[] = [];
   const flush = () => {
     if (batch.length) {
       result.push({
+        words: batch,
         text: batch.map((w) => w.text).join(" "),
         start: batch[0].start + t.offset,
         end: Math.max(...batch.map((w) => w.end)) + t.offset,
@@ -159,7 +160,7 @@ export function captionPhrases(t: Transcript, maxWords = 5): Phrase[] {
     if (
       batch.length &&
       (batch.length >= maxWords ||
-        w.start - batch.at(-1)!.end > 0.7 ||
+        w.start - batch.at(-1)!.end > pause ||
         /[.!?。！？]$/.test(batch.at(-1)!.text))
     )
       flush();
@@ -175,6 +176,80 @@ export function captionPhrases(t: Transcript, maxWords = 5): Phrase[] {
   }
   return result;
 }
+export type TranscriptCaptionStyle = "standard" | "karaoke";
+
+export function captionPhrases(
+  t: Transcript,
+  maxWords = 5,
+  style: TranscriptCaptionStyle = "standard",
+): Phrase[] {
+  return timedPhrases(t, maxWords, style === "karaoke" ? 0.32 : 0.7).map(
+    ({ text, start, end }) => ({ text, start, end }),
+  );
+}
+
+/** Add an authored line on the output clock with an adjustable timing for each word. */
+export function addManualLyrics(
+  existing: Transcript | undefined,
+  mode: PlaybackMode,
+  text: string,
+  start: number,
+  end: number,
+  duration: number,
+): Transcript {
+  const tokens = text.trim().split(/\s+/u).filter(Boolean);
+  if (!tokens.length) throw Error("Enter at least one lyric word.");
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    end <= start ||
+    end > duration + 1e-8
+  )
+    throw Error(
+      "Choose a start and end inside the timeline, with the end after the start.",
+    );
+  const offset = existing?.offset ?? 0;
+  const words = (existing?.words ?? []).filter(
+    (w) => w.end + offset <= start + 1e-8 || w.start + offset >= end - 1e-8,
+  );
+  const nextOffset = Math.min(offset, start);
+  const span = (end - start) / tokens.length;
+  return transcriptSchema.parse({
+    id: existing?.id ?? crypto.randomUUID(),
+    name: existing?.name ?? "Manual lyrics",
+    mode,
+    offset: nextOffset,
+    words: [
+      ...words.map((w) => ({
+        ...w,
+        start: w.start + offset - nextOffset,
+        end: w.end + offset - nextOffset,
+      })),
+      ...tokens.map((token, i) =>
+        word(
+          token,
+          start + i * span - nextOffset,
+          start + (i + 1) * span - nextOffset,
+          "word",
+        ),
+      ),
+    ].sort((a, b) => a.start - b.start),
+  });
+}
+
+export function correctLyrics(t: Transcript, lyrics: string): Transcript {
+  const tokens = lyrics.trim().split(/\s+/u).filter(Boolean);
+  if (tokens.length !== t.words.length)
+    throw Error(
+      `The transcript has ${t.words.length} timed words and the pasted lyrics have ${tokens.length}. Correct matching words in sections using the word editor, or import a verified word-timed transcript.`,
+    );
+  return transcriptSchema.parse({
+    ...t,
+    words: t.words.map((word, i) => ({ ...word, text: tokens[i] })),
+  });
+}
+
 export function quickCaption(time: number, end: number): Annotation {
   if (!Number.isFinite(end) || end < 0.05)
     throw Error(
@@ -223,25 +298,69 @@ export function generateTranscriptCaptions(
   p: Project,
   t: Transcript,
   maxWords: number,
+  style: TranscriptCaptionStyle = "standard",
+  highlight = "#FFD26A",
 ) {
   t = { ...t, id: p.transcripts?.find((v) => v.mode === t.mode)?.id ?? t.id };
   const end = presentationDuration(p, t.mode);
   const outputWords = t.words.filter(
     (w) => w.end + t.offset > 0 && w.start + t.offset < end,
   );
-  const phrases = captionPhrases({ ...t, words: outputWords }, maxWords);
+  const karaoke = style === "karaoke";
+  const phrases = timedPhrases(
+    { ...t, words: outputWords },
+    maxWords,
+    karaoke ? 0.32 : 0.7,
+  );
   if (end < 0.05) throw Error("Add a shot or extend the composition first.");
-  const make = (phrase: Phrase, start: number, finish: number) => ({
-    ...annotation("caption", start),
-    text: phrase.text,
-    end: finish,
-    entrance: "none" as const,
-    exit: "none" as const,
-    fade: 0,
-    y: 0.82,
-    transcriptId: t.id,
-    layout: { ...annotation("caption", 0).layout, maxLines: 2, autoSize: true },
-  });
+  const make = (
+    phrase: (typeof phrases)[number],
+    start: number,
+    finish: number,
+    offset = 0,
+  ): Annotation => {
+    const base = annotation("caption", start);
+    let position = 0;
+    const words = karaoke
+      ? phrase.words.map((word) => {
+          const from = position;
+          position += word.text.length;
+          return {
+            from,
+            to: position,
+            start: word.start + t.offset - offset - start,
+            end: word.end + t.offset - offset - start,
+          };
+        })
+      : undefined;
+    return {
+      ...base,
+      text: phrase.text,
+      end: finish,
+      entrance: "none",
+      exit: "none",
+      fade: 0,
+      y: karaoke ? 0.73 : 0.82,
+      transcriptId: t.id,
+      ...(words && {
+        lyric: { text: phrase.text, words, color: highlight },
+        size: 92,
+        background: "#101519",
+        color: "#F8FAFF",
+      }),
+      layout: {
+        ...base.layout,
+        maxLines: 2,
+        autoSize: true,
+        ...(karaoke && {
+          placement: "social-safe" as const,
+          weight: 900,
+          lineSpacing: 1.18,
+          maxWidth: 0.78,
+        }),
+      },
+    };
+  };
   const visible = phrases.filter((v) => v.end > 0 && v.start < end);
   if (!visible.length)
     throw Error(
@@ -279,6 +398,7 @@ export function generateTranscriptCaptions(
             v,
             Math.max(0, v.start - e.start),
             Math.min(e.shot.duration, v.end - e.start),
+            e.start,
           ),
         );
       if (keep.length + added.length > 2000)

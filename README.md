@@ -166,6 +166,7 @@ Expand any version to read its recorded changes. Older entries may describe the 
 - Fit a complete game to a chosen duration with equally timed moves.
 - Select all moves from the timeline menu and scroll using the visible timeline control.
 - Add editable captions above or below the board.
+- Keep the preview and import controls accessible on compact windows at 150% interface scaling.
 
 Extract the entire ZIP before opening Chess Animation Studio.exe.
 

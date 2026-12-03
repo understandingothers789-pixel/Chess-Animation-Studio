@@ -2,7 +2,7 @@ name: Chromium visual regression
 on:
   workflow_call:
   pull_request:
-    branches: [architecture/effect-compositor]
+    branches: [main]
 permissions:
   contents: read
 jobs:

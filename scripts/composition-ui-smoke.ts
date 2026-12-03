@@ -443,10 +443,14 @@ try {
       .selectOption(align);
     await settleGeometry();
     const edgeBefore = (await state()).storyboard.shots[0].annotations[1];
+    await handle.hover();
     const edge = (await handle.boundingBox())!;
+    const edgeFrame = (await page
+      .getByLabel("Chess composition preview", { exact: true })
+      .boundingBox())!;
     assert(
-      edge.x + edge.width / 2 >= frame.x &&
-        edge.x + edge.width / 2 <= frame.x + frame.width,
+      edge.x + edge.width / 2 >= edgeFrame.x &&
+        edge.x + edge.width / 2 <= edgeFrame.x + edgeFrame.width,
       "An off-frame wrapping edge must leave a reachable resize handle",
     );
     const dx = align === "right" ? -8 : 8;
@@ -458,14 +462,19 @@ try {
       { steps: 4 },
     );
     await page.mouse.up();
+    await expect
+      .poll(async () => {
+        const edgeAfter = (await state()).storyboard.shots[0].annotations[1];
+        return Math.abs(
+          edgeAfter.layout.maxWidth -
+            (edgeBefore.layout.maxWidth - 8 / edgeFrame.width),
+        );
+      })
+      .toBeLessThan(0.005);
     const edgeAfter = (await state()).storyboard.shots[0].annotations[1];
     assert(
-      Math.abs(
-        edgeAfter.layout.maxWidth -
-          (edgeBefore.layout.maxWidth - 8 / frame.width),
-      ) < 0.005,
+      Math.abs(edgeAfter.x - (edgeBefore.x + dx / edgeFrame.width)) < 0.005,
     );
-    assert(Math.abs(edgeAfter.x - (edgeBefore.x + dx / frame.width)) < 0.005);
     await page.getByTitle("Undo", { exact: true }).click();
     assert.deepEqual(
       (await state()).storyboard.shots[0].annotations[1],

@@ -1,10 +1,12 @@
-# Chess Animation Studio · 0.2.63
+# Chess Animation Studio · 0.2.64
 
 A desktop editor for animated chess videos. Import a PGN or FEN, shape individual moves, align landings to music, and export MP4.
 
 [Open the source on main](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/tree/main) · [Editing guide](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/USER_GUIDE.md) · [Version history](#version-history)
 
 ## Windows downloads
+
+**[Download Chess Animation Studio 0.2.64 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip.sha256)
 
 **[Download Chess Animation Studio 0.2.63 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.63/Chess-Animation-Studio-0.2.63-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.63/Chess-Animation-Studio-0.2.63-Windows-x64.zip.sha256)
 
@@ -163,6 +165,18 @@ The app and the Cburnett/Merida piece assets are distributed under GPL terms; Ne
 ## Version history
 
 Expand any version to read its recorded changes. Older entries may describe the build and validation process used at the time.
+
+<details>
+<summary>0.2.64</summary>
+
+- **Make a chess tip** creates a 5-, 10-, or 30-second portrait storyboard from a move or starting position. Edit the hook, explanation and takeaway as three shots.
+- The portrait layout follows the OBS Shorts reference with a square gold-framed board, a configurable series title strip, and a lower panel for lesson text or an OBS facecam.
+- Set the board to 1×, 2× or 4× with horizontal and vertical focus per shot. The camera pans and zooms between shots over up to 450 ms.
+- Use the clean portrait **Present** window for OBS capture. Add the live camera and mic in OBS. Use Studio narration, timed captions and MP4 export for a finished edit.
+
+Extract the entire ZIP before opening Chess Animation Studio.exe.
+
+</details>
 
 <details>
 <summary>0.2.63</summary>

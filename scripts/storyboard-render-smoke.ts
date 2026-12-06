@@ -676,6 +676,8 @@ try {
   const fading = structuredClone(p);
   fading.music.fadeIn = 0.5;
   fading.music.fadeOut = 0.5;
+  // Keep the fade fixture's audio endpoint independent of the storyboard length.
+  fading.music.trimEnd = 1.2;
   const fullAudio = await encodeAudio(fading, "fades");
   assert.ok(rms(fullAudio, 0.1) < rms(fullAudio, 0.6) * 0.4);
   assert.ok(rms(fullAudio, 1.1) < rms(fullAudio, 0.6) * 0.4);

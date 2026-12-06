@@ -1,3 +1,4 @@
+import type { TipLayout } from "../../core/chessTips";
 import { boardCaptionBands } from "../../core/captions/safeAreas";
 import { squareVideoEnd } from "../../core/introVideo";
 import { captureImpact } from "./impact";
@@ -137,6 +138,9 @@ export function evaluateRenderFrame(
     square,
     captionBands,
     crop,
+    tip: null as TipLayout | null,
+    viewX: 0,
+    viewW: w,
     viewH,
     viewY,
     sign,

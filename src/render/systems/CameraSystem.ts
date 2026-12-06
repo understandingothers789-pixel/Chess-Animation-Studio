@@ -12,12 +12,23 @@ export class CameraSystem {
     private assets: ReadonlyMap<string, T.Texture>,
   ) {}
   update(c: RenderFrame) {
-    const { p, e, time, w, format, short, square, viewH, sign, boardLevel } = c;
+    const {
+      p,
+      e,
+      time,
+      viewW,
+      format,
+      short,
+      square,
+      viewH,
+      sign,
+      boardLevel,
+    } = c;
     this.root.rotation.z = p.style.orientation === "white" ? 0 : Math.PI;
     const bg = p.layouts[format],
       crop = c.crop,
       gameFraming = c.gameFraming;
-    const aspect = w / viewH,
+    const aspect = viewW / viewH,
       half =
         (format === "vertical" && !short ? 4.11 : 4.65) /
         Math.max(0.1, e.camera.zoom * bg.zoom);
@@ -36,8 +47,9 @@ export class CameraSystem {
     );
     this.camera.near = 0.1;
     this.camera.far = 100;
-    let x = (crop ? crop.x : e.camera.x + bg.x) * sign,
-      y = (crop ? crop.y : e.camera.y + (square ? 0 : bg.y)) * sign,
+    const cameraSign = c.tip ? 1 : sign;
+    let x = (crop ? crop.x : e.camera.x + bg.x) * cameraSign,
+      y = (crop ? crop.y : e.camera.y + (square ? 0 : bg.y)) * cameraSign,
       tilt = (e.camera.tilt * Math.PI) / 180,
       rotation = e.camera.rotation;
     const clip =

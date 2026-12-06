@@ -272,15 +272,15 @@ export class Scene {
           outputs: ["scene-color"],
           render: (c) => {
             if (c.titleCard) return;
-            if (c.square || c.short || c.captionBands) {
+            if (c.square || c.short || c.captionBands || c.tip) {
               this.root.visible = false;
               lighting.moveLight.visible = false;
               r.clearDepth();
-              if (!c.short) r.render(this.world, camera);
+              if (!c.short && !c.tip) r.render(this.world, camera);
               this.root.visible = true;
               lighting.moveLight.visible = c.e.light.strength > 0.0001;
-              r.setViewport(0, c.viewY, c.w, c.viewH);
-              r.setScissor(0, c.viewY, c.w, c.viewH);
+              r.setViewport(c.viewX, c.viewY, c.viewW, c.viewH);
+              r.setScissor(c.viewX, c.viewY, c.viewW, c.viewH);
               r.setScissorTest(true);
             }
             r.clearDepth();
@@ -458,7 +458,13 @@ export class Scene {
           mode,
           this.game,
         );
-        r.setClearColor(outgoing.short ? p.shorts.barColor : "#111918");
+        r.setClearColor(
+          outgoing.tip
+            ? "#121419"
+            : outgoing.short
+              ? p.shorts.barColor
+              : "#111918",
+        );
         r.clear(true, true, true);
         this.graph.render(transition.previousTime, outgoing, w, h, outgoing.p);
         this.transitions.capture(0, w, h);
@@ -467,7 +473,9 @@ export class Scene {
           id: `outgoing-${b.id}`,
         }));
       }
-      r.setClearColor(c.short ? p.shorts.barColor : "#111918");
+      r.setClearColor(
+        c.tip ? "#121419" : c.short ? p.shorts.barColor : "#111918",
+      );
       r.clear(true, true, true);
       this.graph.render(time, c, w, h, c.p);
       if (transition) {
@@ -527,11 +535,16 @@ export class Scene {
     this.cameras.camera.updateMatrixWorld(true);
     const boardY = c.h - py;
     let ray: T.Raycaster | undefined;
-    if (boardY >= c.viewY && boardY <= c.viewY + c.viewH) {
+    if (
+      px >= c.viewX &&
+      px <= c.viewX + c.viewW &&
+      boardY >= c.viewY &&
+      boardY <= c.viewY + c.viewH
+    ) {
       ray = new T.Raycaster();
       ray.setFromCamera(
         new T.Vector2(
-          (px / c.w) * 2 - 1,
+          ((px - c.viewX) / c.viewW) * 2 - 1,
           ((boardY - c.viewY) / c.viewH) * 2 - 1,
         ),
         this.cameras.camera,
@@ -553,12 +566,21 @@ export class Scene {
       return null;
     const px = ((clientX - rect.left) / rect.width) * c.w,
       py = (1 - (clientY - rect.top) / rect.height) * c.h;
-    if (py < c.viewY || py > c.viewY + c.viewH) return null;
+    if (
+      px < c.viewX ||
+      px > c.viewX + c.viewW ||
+      py < c.viewY ||
+      py > c.viewY + c.viewH
+    )
+      return null;
     this.root.updateWorldMatrix(true, true);
     this.cameras.camera.updateMatrixWorld(true);
     const ray = new T.Raycaster();
     ray.setFromCamera(
-      new T.Vector2((px / c.w) * 2 - 1, ((py - c.viewY) / c.viewH) * 2 - 1),
+      new T.Vector2(
+        ((px - c.viewX) / c.viewW) * 2 - 1,
+        ((py - c.viewY) / c.viewH) * 2 - 1,
+      ),
       this.cameras.camera,
     );
     // Pick the board's geometric plane rather than render meshes, whose

@@ -739,6 +739,9 @@ export const storyboardShotSchema = z
     preset: z.enum(["inherit", ...presets]),
     camera: cameraSchema.nullable(),
     inheritAnnotations: z.boolean(),
+    tipCamera: z
+      .object({ zoom: n(1, 4), focusX: n(0, 100), focusY: n(0, 100) })
+      .optional(),
     fixedCamera: z.boolean().optional(),
     showPlayerIntro: z.boolean().optional(),
     beatPin: z
@@ -926,6 +929,12 @@ export const projectSchema = z.object({
       follow: true,
       barColor: "#000000",
     }),
+  chessTips: z
+    .object({
+      title: z.string().trim().max(60),
+      lowerPanel: z.enum(["lesson", "facecam"]),
+    })
+    .optional(),
   gameViewWidth: n(3, 16).default(8),
   format: z.enum(formats),
   layouts: z.record(

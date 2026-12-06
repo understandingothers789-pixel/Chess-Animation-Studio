@@ -235,12 +235,13 @@ function ensureAsset(a: Asset) {
 function checkAssets(p: Project) {
   for (const a of p.assets) ensureAsset(a);
 }
-function windowOf(role: string) {
+function windowOf(role: string, portrait = false) {
   const w = new BrowserWindow({
-    width: role === "editor" ? 1550 : 1280,
-    height: role === "editor" ? 980 : 720,
-    minWidth: 1100,
-    minHeight: 700,
+    width: portrait ? 450 : role === "editor" ? 1550 : 1280,
+    height: portrait ? 800 : role === "editor" ? 980 : 720,
+    minWidth: portrait ? 270 : 1100,
+    minHeight: portrait ? 480 : 700,
+    useContentSize: portrait,
     show: role !== "export",
     icon: path.join(root, "dist/studio-mark.png"),
     backgroundColor: "#101715",
@@ -1050,12 +1051,13 @@ app.whenReady().then(async () => {
     target?.destroy();
     await active?.cancel();
   });
-  handle("presentation", async () => {
+  handle("presentation", async (portrait?: boolean) => {
     if (presentation && !presentation.isDestroyed()) {
       presentation.focus();
       return;
     }
-    presentation = windowOf("presentation");
+    presentation = windowOf("presentation", portrait === true);
+    if (portrait === true) presentation.setAspectRatio(9 / 16);
     presentation.webContents.once("did-finish-load", () => {
       if (lastState) presentation?.webContents.send("present-state", lastState);
     });

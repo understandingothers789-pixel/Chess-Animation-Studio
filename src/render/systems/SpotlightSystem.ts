@@ -152,7 +152,7 @@ export class SpotlightSystem {
     }
   }
   post(c: RenderFrame) {
-    const { e, w, h, viewH, viewY, sign } = c;
+    const { e, w, h, viewX, viewW, viewH, viewY, sign } = c;
     const j = e.jam;
     if (
       j &&
@@ -173,13 +173,13 @@ export class SpotlightSystem {
       this.renderer.copyFramebufferToTexture(this.jamFrame!);
       const pm = this.jamPost.material as T.ShaderMaterial;
       pm.uniforms.frame.value = this.jamFrame;
-      pm.uniforms.low.value.set(0, viewY / h);
-      pm.uniforms.high.value.set(1, (viewY + viewH) / h);
+      pm.uniforms.low.value.set(viewX / w, viewY / h);
+      pm.uniforms.high.value.set((viewX + viewW) / w, (viewY + viewH) / h);
       const focus = new T.Vector3(j.x * sign, j.y * sign, 0.08).project(
         this.camera,
       );
       pm.uniforms.focus.value.set(
-        focus.x * 0.5 + 0.5,
+        (viewX + (focus.x * 0.5 + 0.5) * viewW) / w,
         viewY / h + ((focus.y * 0.5 + 0.5) * viewH) / h,
       );
       pm.uniforms.blur.value = j.settings.blur * j.pulse * j.envelope * 0.045;

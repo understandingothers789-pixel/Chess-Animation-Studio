@@ -3,6 +3,8 @@ import type { RecoverySummary } from "../bridge";
 import { audioEvents } from "../core/audioEvents";
 import { storyboardDuckEnvelope } from "../core/audio/ducking";
 import { moveShort } from "../core/storyTemplates";
+import { ChessTipBuilder } from "./storyboard/ChessTipBuilder";
+import type { createChessTip } from "../core/chessTips";
 import { normalizeMusicRange } from "../core/audio/timing";
 import { MoveFrames } from "./preview/MoveFrames";
 import { TranscriptPanel } from "./captions/TranscriptPanel";
@@ -159,6 +161,7 @@ export function App() {
   }, [memeIndex]);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [quickStartOpen, setQuickStartOpen] = useState(false);
+  const [chessTipOpen, setChessTipOpen] = useState(false);
   const [annotationFocus, setAnnotationFocus] = useState(0);
   const [annotationId, setAnnotationId] = useState<string | null>(null);
   const [annotationIds, setAnnotationIds] = useState<string[]>([]);
@@ -1211,6 +1214,36 @@ export function App() {
     setShotId(shots[0].id);
     message(`Added a vertical short for ${move.san}. Undo is available.`);
   }
+  function applyChessTip({ shots, layout }: ReturnType<typeof createChessTip>) {
+    clearPresetPreview();
+    if (modeRef.current !== "storyboard") switchMode("storyboard");
+    workspace.preset("Storyboard");
+    edit.begin();
+    try {
+      edit("Make a chess tip", (draft) => {
+        draft.format = "vertical";
+        draft.shorts.enabled = false;
+        draft.chessTips = layout;
+        draft.storyboard = { shots, beats: [] };
+        draft.transcripts = draft.transcripts?.filter(
+          (item) => item.mode !== "storyboard",
+        );
+      });
+    } finally {
+      edit.end();
+    }
+    storyClock.current = 0;
+    timeRef.current = 0;
+    setTime(0);
+    shotIdRef.current = shots[0].id;
+    setShotId(shots[0].id);
+    setAnnotationId(null);
+    setAnnotationIds([]);
+    setChessTipOpen(false);
+    message(
+      "Chess tip created. Edit the three shots, add narration in Soundtrack, or export MP4.",
+    );
+  }
   function addPosition() {
     const sourceTime =
       modeRef.current === "storyboard"
@@ -1381,6 +1414,22 @@ export function App() {
           ? (currentStory?.shot.duration ?? 0)
           : presentationDuration(p, "source");
       const a = quickCaption(annotationTime, length, position);
+      const tip =
+        modeRef.current === "storyboard" &&
+        p.format === "vertical" &&
+        p.chessTips &&
+        currentStory?.shot.kind !== "title-card" &&
+        currentStory?.shot.kind !== "opening";
+      if (tip) {
+        a.y = position === "above" ? 0.115 : position === "below" ? 0.91 : 0.47;
+        if (position === "below")
+          a.layout = {
+            ...a.layout,
+            customMargins: true,
+            bottom: 0.05,
+            maxWidth: 0.7,
+          };
+      }
       if (modeRef.current === "storyboard" && currentStory) {
         setShotId(currentStory.shot.id);
         shotIdRef.current = currentStory.shot.id;
@@ -1395,7 +1444,7 @@ export function App() {
             : d;
         if (!target) return;
         target.annotations.push(a);
-        if (position) d.layouts[d.format].captionBands = true;
+        if (position && !tip) d.layouts[d.format].captionBands = true;
       });
       if (a.start < annotationTime) seek(time + a.start - annotationTime);
       selectVisualAnnotation(a.id);
@@ -1705,7 +1754,17 @@ export function App() {
           >
             <Redo2 size={16} />
           </button>
-          <button onClick={() => run(() => window.studio.presentation())}>
+          <button
+            onClick={() =>
+              run(() =>
+                window.studio.presentation(
+                  mode === "storyboard" &&
+                    p.format === "vertical" &&
+                    !!p.chessTips,
+                ),
+              )
+            }
+          >
             <Monitor size={15} /> Present
           </button>
           <button className="primary" onClick={openExport}>
@@ -1807,6 +1866,14 @@ export function App() {
             onClick={() => switchMode("storyboard")}
           >
             Storyboard · {p.storyboard.shots.length} shots
+          </button>
+          <button
+            onClick={() => {
+              stop();
+              setChessTipOpen(true);
+            }}
+          >
+            Make a chess tip
           </button>
           {mode === "source" && (
             <button
@@ -2793,6 +2860,14 @@ export function App() {
                 : "Cburnett"}
         </span>
       </footer>
+      {chessTipOpen && (
+        <ChessTipBuilder
+          project={p}
+          selected={selected}
+          apply={applyChessTip}
+          close={() => setChessTipOpen(false)}
+        />
+      )}
       {quickStartOpen && (
         <QuickStart
           hasMoves={!!p.moves.length}

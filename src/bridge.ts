@@ -103,7 +103,7 @@ export interface Studio {
   frame(buffer: Uint8Array, index: number): Promise<void>;
   finish(error?: string): Promise<void>;
   workerReady(): void;
-  presentation(): Promise<void>;
+  presentation(portrait?: boolean): Promise<void>;
   present(state: {
     project: Project;
     time: number;

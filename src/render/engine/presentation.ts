@@ -1,6 +1,15 @@
+import {
+  fullTipBoard,
+  tipBounds,
+  tipCrop,
+  tipZoomSeconds,
+} from "../../core/chessTips";
 import { boardPulseAt } from "../../core/boardPulse";
 import { annotation } from "../../core/annotations";
-import { resolveStoryboardFrame } from "../../core/storyboard";
+import {
+  compileStoryboard,
+  resolveStoryboardFrame,
+} from "../../core/storyboard";
 import type { Project, Format, PlaybackMode } from "../../core/project";
 import { buildGame, type Game } from "../../core/chess";
 import { evaluateRenderFrame } from "./frame";
@@ -113,6 +122,32 @@ export function evaluatePresentationFrame(
     c.crop = null;
     c.viewH = h;
     c.viewY = 0;
+  }
+  if (p.chessTips && format === "vertical" && !c.titleCard && !c.shot.opening) {
+    const { x, y, width, height } = tipBounds.board;
+    const previous = compileStoryboard(p).shots[r.index - 1]?.shot;
+    c.tip = p.chessTips;
+    c.viewX = Math.round((w * x) / 1080);
+    c.viewW = Math.max(1, Math.round((w * width) / 1080));
+    c.viewH = Math.max(1, Math.round((h * height) / 1920));
+    c.viewY = h - Math.round((h * y) / 1920) - c.viewH;
+    const duration = Math.min(r.shot.duration, tipZoomSeconds);
+    c.crop = {
+      ...tipCrop(
+        r.shot.tipCamera ?? fullTipBoard,
+        previous?.kind === "position-hold" || previous?.kind === "move-range"
+          ? (previous.tipCamera ?? fullTipBoard)
+          : undefined,
+        r.localTime / duration,
+      ),
+      viewH: c.viewH,
+      viewY: c.viewY,
+    };
+    c.e.camera.tilt = 0;
+    c.e.camera.rotation = 0;
+    c.short = false;
+    c.square = false;
+    c.boardLevel = 0;
   }
   // Source animation clock and soundtrack marker clock are deliberately distinct.
   c.e.pulse = boardPulseAt(p, r.outputTime, "storyboard", true);

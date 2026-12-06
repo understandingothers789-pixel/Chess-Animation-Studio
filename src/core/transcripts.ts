@@ -327,6 +327,7 @@ export function generateTranscriptCaptions(
     (w) => w.end + t.offset > 0 && w.start + t.offset < end,
   );
   const karaoke = style === "karaoke";
+  const tip = t.mode === "storyboard" && p.format === "vertical" && p.chessTips;
   const phrases = timedPhrases(
     { ...t, words: outputWords },
     maxWords,
@@ -360,11 +361,11 @@ export function generateTranscriptCaptions(
       entrance: "none",
       exit: "none",
       fade: 0,
-      y: karaoke ? 0.73 : 0.82,
+      y: tip ? 0.91 : karaoke ? 0.73 : 0.82,
       transcriptId: t.id,
       ...(words && {
         lyric: { text: phrase.text, words, color: highlight },
-        size: 92,
+        size: tip ? 57 : 92,
         background: "#101519",
         color: "#F8FAFF",
       }),
@@ -377,6 +378,14 @@ export function generateTranscriptCaptions(
           weight: 900,
           lineSpacing: 1.18,
           maxWidth: 0.78,
+        }),
+        ...(tip && {
+          customMargins: true,
+          top: 0.06,
+          bottom: 0.05,
+          left: 0.15,
+          right: 0.15,
+          maxWidth: 0.7,
         }),
       },
     };

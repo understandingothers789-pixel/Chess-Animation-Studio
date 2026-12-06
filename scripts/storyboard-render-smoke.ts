@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { blank, type Format } from "../src/core/project";
 import { importPgn } from "../src/core/chess";
+import { createChessTip } from "../src/core/chessTips";
 import { annotation } from "../src/core/annotations";
 import {
   parseTranscript,
@@ -21,6 +22,7 @@ import {
 import { validateExport } from "../src/core/exportOptions";
 import { VideoJob } from "../desktop/export";
 import { writeProject, readProject } from "../desktop/files";
+const chessTip = process.argv.includes("--chess-tip");
 const composition = process.argv.includes("--composition");
 const transcript = process.argv.includes("--transcript");
 const dir = path.resolve(
@@ -172,6 +174,19 @@ if (transcript) {
       s.annotations.every((a) => a.start >= 0 && a.end <= s.duration),
     ),
   );
+}
+if (chessTip) {
+  p.format = "vertical";
+  const tip = createChessTip(p, {
+    moveId: p.moves[0].id,
+    duration: 5,
+    layout: { title: "CHESS TIPS", lowerPanel: "lesson" },
+    hook: "Take the center",
+    explanation: "Push the king pawn",
+    takeaway: "Now develop a piece",
+  });
+  p.chessTips = tip.layout;
+  p.storyboard.shots = tip.shots;
 }
 const order = p.moves.map((m) => m.id);
 await writeProject(path.join(dir, "roundtrip.castudio"), p);
@@ -456,17 +471,19 @@ try {
       ? finishingFixtures(p)
       : [
           {
-            name: "storyboard",
+            name: chessTip ? "chess-tip" : "storyboard",
             project: p,
-            formats: (composition || transcript
-              ? ["landscape", "vertical"]
-              : [
-                  "landscape",
-                  "vertical",
-                  "square",
-                  "square-in-vertical",
-                ]) as Format[],
-            rates: transcript ? [24, 30] : [24, 30, 60],
+            formats: (chessTip
+              ? ["vertical"]
+              : composition || transcript
+                ? ["landscape", "vertical"]
+                : [
+                    "landscape",
+                    "vertical",
+                    "square",
+                    "square-in-vertical",
+                  ]) as Format[],
+            rates: chessTip ? [24] : transcript ? [24, 30] : [24, 30, 60],
           },
         ];
   for (const scenario of scenarios) {
@@ -490,7 +507,7 @@ try {
           format,
           mode: "storyboard",
           start: 0,
-          end: 1.2,
+          end: chessTip ? 5 : 1.2,
           width,
           height,
           fps,
@@ -541,6 +558,7 @@ try {
         const v = probe.streams.find((s: any) => s.codec_type === "video"),
           a = probe.streams.find((s: any) => s.codec_type === "audio");
         assert.equal(v.nb_frames, String(job.frames));
+        if (chessTip) assert.equal(Number(v.duration), 5);
         assert.equal(v.width, width);
         assert.equal(v.height, height);
         assert.equal(v.r_frame_rate, `${fps}/1`);

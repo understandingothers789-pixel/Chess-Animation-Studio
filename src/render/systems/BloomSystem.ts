@@ -171,15 +171,15 @@ export class BloomSystem {
       r.setScissorTest(false);
       r.clear();
       r.setViewport(
-        0,
+        Math.round(c.viewX / 2),
         Math.round(c.viewY / 2),
-        mask.width,
+        c.tip ? Math.max(1, Math.round(c.viewW / 2)) : mask.width,
         Math.max(1, Math.round(c.viewH / 2)),
       );
       r.setScissor(
-        0,
+        Math.round(c.viewX / 2),
         Math.round(c.viewY / 2),
-        mask.width,
+        c.tip ? Math.max(1, Math.round(c.viewW / 2)) : mask.width,
         Math.max(1, Math.round(c.viewH / 2)),
       );
       r.setScissorTest(true);

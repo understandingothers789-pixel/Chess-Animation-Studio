@@ -1,3 +1,4 @@
+import { fullTipBoard } from "../../core/chessTips";
 import type { BoardMarkKind } from "../../core/annotations";
 import { viewLine } from "../../core/chess";
 import { useEffect, useMemo, useState } from "react";
@@ -109,6 +110,80 @@ export function ShotInspector({
         Output {entry.start.toFixed(2)}–{entry.end.toFixed(2)}s. Source game
         stays unchanged.
       </p>
+      {p.chessTips &&
+        p.format === "vertical" &&
+        s.kind !== "title-card" &&
+        s.kind !== "opening" && (
+          <Section title="Chess tip framing">
+            <label>
+              Series title
+              <input
+                value={p.chessTips.title}
+                maxLength={60}
+                onChange={(event) =>
+                  edit("Set chess tip title", (draft) => {
+                    if (draft.chessTips)
+                      draft.chessTips.title = event.target.value;
+                  })
+                }
+              />
+            </label>
+            <div
+              className="button-row"
+              role="group"
+              aria-label="Tip board zoom"
+            >
+              {([1, 2, 4] as const).map((zoom) => (
+                <button
+                  key={zoom}
+                  title={
+                    zoom === 1
+                      ? "Full board"
+                      : zoom === 2
+                        ? "Four by four squares"
+                        : "Two by two squares"
+                  }
+                  aria-pressed={(s.tipCamera ?? fullTipBoard).zoom === zoom}
+                  onClick={() =>
+                    change("Set tip board zoom", (shot) => {
+                      shot.tipCamera = {
+                        ...(shot.tipCamera ?? fullTipBoard),
+                        zoom,
+                      };
+                    })
+                  }
+                >
+                  {zoom}×{" "}
+                  {zoom === 1 ? "Full" : zoom === 2 ? "Quarter" : "Detail"}
+                </button>
+              ))}
+            </div>
+            {(["focusX", "focusY"] as const).map((field) => (
+              <Range
+                key={field}
+                label={
+                  field === "focusX" ? "Horizontal focus" : "Vertical focus"
+                }
+                value={(s.tipCamera ?? fullTipBoard)[field]}
+                min={0}
+                max={100}
+                step={1}
+                unit="%"
+                onChange={(value) =>
+                  change("Pan tip board", (shot) => {
+                    shot.tipCamera = {
+                      ...(shot.tipCamera ?? fullTipBoard),
+                      [field]: value,
+                    };
+                  })
+                }
+              />
+            ))}
+            <p className="hint">
+              A new zoom or pan settles over the first 450 ms of the shot.
+            </p>
+          </Section>
+        )}
       <label>
         Shot name
         <input

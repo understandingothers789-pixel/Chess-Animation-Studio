@@ -712,3 +712,31 @@
   background: #81996f;
   border: 2px solid #142016;
 }
+
+.chess-tip-dialog {
+  width: min(620px, calc(100% - 24px));
+}
+.chess-tip-dialog form,
+.chess-tip-dialog label {
+  display: grid;
+  gap: 6px;
+}
+.chess-tip-dialog form {
+  gap: 12px;
+}
+.chess-tip-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+}
+.chess-tip-dialog :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.chess-tip-dialog .tip-replace {
+  display: flex;
+  align-items: start;
+}
+.chess-tip-dialog form > button {
+  justify-self: end;
+}

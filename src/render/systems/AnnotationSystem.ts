@@ -1,3 +1,4 @@
+import { tipBounds } from "../../core/chessTips";
 import * as T from "three";
 import type { Project } from "../../core/project";
 import { xy } from "../../core/chess";
@@ -158,7 +159,7 @@ export class AnnotationSystem {
         (a.kind === "text" || a.kind === "caption") &&
         annotationOpacity(a, c.annotationTime) > 0,
     );
-    if (!text.length) return;
+    if (!text.length && !c.tip) return;
     if (this.canvas.width !== c.w || this.canvas.height !== c.h) {
       // WebGL texture storage is immutable after allocation. Preview/thumbnail/PNG
       // resizes must reallocate it, or stale caption pixels survive the resize.
@@ -168,6 +169,31 @@ export class AnnotationSystem {
     }
     const ctx = this.canvas.getContext("2d")!;
     ctx.clearRect(0, 0, c.w, c.h);
+    if (c.tip) {
+      ctx.save();
+      ctx.scale(c.w / 1080, c.h / 1920);
+      const { board, title, lower } = tipBounds;
+      ctx.fillStyle = "#16191E";
+      ctx.fillRect(lower.x, lower.y, lower.width, lower.height);
+      ctx.fillStyle = "#27231D";
+      ctx.fillRect(title.x, title.y, title.width, title.height);
+      ctx.strokeStyle = "#DBB875";
+      ctx.lineWidth = 4;
+      for (const box of [board, title, lower]) {
+        ctx.strokeRect(box.x - 2, box.y - 2, box.width + 4, box.height + 4);
+      }
+      ctx.fillStyle = "#F6DEAD";
+      ctx.font = "700 43px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        c.tip.title,
+        title.x + title.width / 2,
+        title.y + title.height / 2,
+        title.width - 32,
+      );
+      ctx.restore();
+    }
     for (const a of text) {
       ctx.save();
       ctx.globalAlpha = annotationOpacity(a, c.annotationTime);

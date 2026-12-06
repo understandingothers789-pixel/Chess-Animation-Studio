@@ -336,6 +336,40 @@ try {
       mode === "Full Game mode" ? "20-short-full-game" : "21-short-storyboard",
     );
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page
+    .getByRole("button", { name: "Make a chess tip", exact: true })
+    .click();
+  const tip = page.getByRole("dialog", { name: "Make a chess tip" });
+  await expect(tip.getByLabel("Video length")).toHaveValue("30");
+  await tip.getByLabel("Position or move").selectOption(source[0].id);
+  await tip.getByLabel("Hook", { exact: true }).fill("Spot the center pawn.");
+  await tip
+    .getByLabel("Explanation", { exact: true })
+    .fill("Control the center.");
+  await tip
+    .getByLabel("Takeaway", { exact: true })
+    .fill("Then develop a knight.");
+  const createTip = tip.getByRole("button", { name: "Create 30-second tip" });
+  await expect(createTip).toBeDisabled();
+  await tip.getByRole("checkbox").check();
+  await createTip.click();
+  await expect(page.locator(".shot-card")).toHaveCount(3);
+  const builtTip = await state();
+  assert.deepEqual(
+    builtTip.storyboard.shots.map((shot: any) => shot.duration),
+    [5, 17, 8],
+  );
+  assert.deepEqual(builtTip.moves, source);
+  await expect(page.getByRole("button", { name: "1× Full" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "2× Quarter" }).click();
+  assert.equal((await state()).storyboard.shots[0].tipCamera.zoom, 2);
+  await page.getByRole("button", { name: "1× Full" }).click();
+  await page.getByLabel("Seek storyboard", { exact: true }).fill("6");
+  await snap("22-chess-tips");
   assert.deepEqual(errors, []);
   console.log(
     "PASS: real storyboard UI add/select, accurate thumbnails, native drag + keyboard, single Undo, duplicate, caption, timing drag, holds/title, rendered template preview and countdown, tactical arrows, slow-motion replay, playback/seek, formats, save/reopen, source preservation, responsive screenshots; zero page errors.",

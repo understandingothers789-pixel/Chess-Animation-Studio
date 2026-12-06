@@ -12,6 +12,15 @@ Historical screenshots and validation reports are in the GitHub repository.
 
 Extract the portable ZIP and open Chess Animation Studio.exe. The application works locally. Configure FFmpeg in Files before exporting; Stockfish is optional. Online opening lookups are optional and can fail without preventing editing or export.
 
+## Make a chess tip with the OBS-style layout
+
+1. Import a PGN or FEN and click **Make a chess tip** beside the editing modes. Choose **30 seconds**, **10 seconds**, or **5 seconds**. Use the starting position for a static explanation or select a move to demonstrate.
+2. Write a hook, explanation and takeaway. The 30-second preset gives them 5, 17 and 8 seconds. Studio opens a 1080 × 1920 storyboard with a square board, a series title strip, and a lower panel. Select a shot and use **Chess tip framing** to set a full board (1×), a quarter board (2×), or tight detail (4×). The focus sliders pan left to right and top to bottom as displayed. Studio eases between shot crops over up to 450 ms.
+3. Use **Show lesson text** to display the three written beats in the lower panel. Use **Leave room for an OBS facecam** to move the written beats above the board. In OBS, capture Studio’s portrait **Present** window and lay your camera over the lower panel. In a 1080 × 1920 scene, the panel starts at X 164, Y 1209 and is 752 × 423. Play and scrub from the main Studio editor. OBS handles the mic and facecam. Studio uses the native chess position and board crop, so the OBS window-crop Lua script is not needed for this source.
+4. For a Studio-rendered video, import your narration as audio using **Soundtrack & output beats → Import soundtrack**. Open **Captions & transcript** to add timed captions beneath the lower panel, then preview the storyboard in **Export MP4**.
+
+The template does not import the OBS collection, browser capture, camera source, or device settings. Projects with an existing storyboard require confirmation before replacing it. Undo restores its shots, output beat markers and timed transcript.
+
 ## Find caption and animation tools
 
 Open **Quick start** for a guided path from importing a game to checking export. It links directly to the game importer, caption tools, and move animations.

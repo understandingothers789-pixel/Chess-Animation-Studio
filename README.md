@@ -8,7 +8,7 @@ Use **Make a chess tip** to draft 5-, 10-, or 30-second portrait lessons. Follow
 
 ## Standalone OBS Chess Board
 
-Open the offline board to plan tactics puzzles with arrows, per-move animations, eight built-in reaction GIFs and editable landing effects. OBS captures its separate board window. [Downloadable HTML and V5.67 setup guide](obs-board/README.md)
+Open the offline board to plan tactics puzzles with arrows, per-move animations, eight built-in reaction GIFs and editable landing effects. Step through PGNs with the mouse wheel or the two-column move list. The board opens with Neo pieces. OBS captures its separate board window. [Downloadable HTML and V5.67 setup guide](obs-board/README.md)
 
 ## Windows downloads
 

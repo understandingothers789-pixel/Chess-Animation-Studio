@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { Chess } from "chess.js";
 import { FollowEffect } from "./FollowEffect";
+import { pieceImage, pieceSetFor } from "./pieces";
 import {
   defaultStyle,
   isAccentEffect,
@@ -23,7 +24,6 @@ export type Frame = {
   clip?: { id: string; time: number; run: number };
   hint?: boolean;
 };
-declare const BUILTIN_PIECES: Record<string, Record<string, string>>;
 
 export function squarePoint(square: Square, black: boolean) {
   const file = square.charCodeAt(0) - 97;
@@ -154,6 +154,7 @@ export function Board({
   selected,
   legal = [],
   onBoard,
+  onWheelStep,
 }: {
   project: Project;
   frame: Frame;
@@ -161,6 +162,7 @@ export function Board({
   selected?: Square | null;
   legal?: Square[];
   onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
+  onWheelStep?: (direction: -1 | 1) => void;
 }) {
   const lookup = useMemo(
     () => new Map(project.nodes.map((node) => [node.id, node])),
@@ -226,6 +228,47 @@ export function Board({
         phase: "Position",
       });
   }
+  const boardElement = useRef<HTMLDivElement>(null);
+  const wheelStep = useRef(onWheelStep);
+  wheelStep.current = onWheelStep;
+  const wheelEnabled = !!onWheelStep;
+  useEffect(() => {
+    const element = boardElement.current;
+    if (!element || !wheelEnabled) return;
+    let accumulated = 0;
+    let lastInput = -Infinity;
+    let lastStep = -Infinity;
+    const wheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaY) <= Math.abs(event.deltaX)
+      )
+        return;
+      event.preventDefault();
+      const now = performance.now();
+      const direction = event.deltaY < 0 ? -1 : 1;
+      // A wheel notch is discrete. Smaller pixel deltas accumulate for trackpads.
+      const notch =
+        event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+        Math.abs(event.deltaY) >= 90;
+      if (
+        notch ||
+        now - lastInput > 150 ||
+        Math.sign(accumulated) !== direction
+      )
+        accumulated = 0;
+      lastInput = now;
+      accumulated += event.deltaY;
+      if (!notch && (Math.abs(accumulated) < 36 || now - lastStep < 75)) return;
+      accumulated = 0;
+      lastStep = now;
+      wheelStep.current?.(direction);
+    };
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => element.removeEventListener("wheel", wheel);
+  }, [wheelEnabled]);
   const pointer = useRef<{ from: Square; mode: "move" | "mark" } | null>(null);
   const squareAt = (event: PointerEvent<HTMLDivElement>) => {
     const target = document
@@ -234,20 +277,6 @@ export function Board({
     return target && event.currentTarget.contains(target)
       ? (target.dataset.square as Square)
       : undefined;
-  };
-  const pieceUrl = (key: string) => {
-    const custom =
-      project.style.pieceSet === "Custom" &&
-      project.assets.find(
-        (asset) =>
-          asset.id ===
-          project.customPieces[key as keyof Project["customPieces"]],
-      );
-    return custom
-      ? custom.data
-      : (BUILTIN_PIECES[project.style.pieceSet] ?? BUILTIN_PIECES.Cburnett)[
-          key
-        ];
   };
   const followAt = motion
     ? (time - landing - motion.delay) / motion.followDuration
@@ -264,6 +293,7 @@ export function Board({
       : 1;
   return (
     <div
+      ref={boardElement}
       className="board"
       data-fen={current.fen}
       aria-label="Chessboard"
@@ -380,7 +410,12 @@ export function Board({
               movingPiece = true;
             }
           }
-          const source = pieceUrl(piece.color + piece.type.toUpperCase());
+          const artwork = pieceSetFor(project.style, piece.color);
+          const source = pieceImage(
+            project,
+            piece.color + piece.type.toUpperCase(),
+            artwork,
+          );
           const ghostTarget =
             motion?.preset === "Ghost trail" &&
             movingPiece &&
@@ -417,6 +452,7 @@ export function Board({
               <div
                 className={`piece ${movingPiece ? "moving-piece" : ""}`}
                 data-piece={piece.square}
+                data-piece-set={artwork}
                 style={{
                   left: `${(x + shiftX) * 12.5}%`,
                   top: `${(y + shiftY) * 12.5}%`,

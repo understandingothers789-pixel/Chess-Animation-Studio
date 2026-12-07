@@ -116,6 +116,14 @@ try {
     page.getByRole("heading", { name: "The knight fork", exact: true }),
   ).toBeVisible();
   await expect(board).toHaveAttribute("data-fen", boardFen);
+  await expect(board.locator('[data-piece="h5"]')).toHaveAttribute(
+    "data-piece-set",
+    "Neo",
+  );
+  await expect(board.locator('[data-piece="h5"] img')).toHaveAttribute(
+    "src",
+    /^data:image\/png/,
+  );
   const size = await board.boundingBox();
   assert(size && size.width >= 450 && size.height === size.width);
   await page.screenshot({ path: path.join(evidence, "editor.png") });
@@ -354,6 +362,7 @@ try {
   assert.equal(reactionProject.assets.length, 2);
 
   await page.getByLabel("Open board project file").setInputFiles(reactionSave);
+  await expect(page.getByRole("status")).toHaveText("Project opened.");
   const landingMs =
     authoredMove.motion.before + authoredMove.motion.travel + 160;
   await page.evaluate((ms) => window.obsChessBoard.renderAt(ms), landingMs);
@@ -367,10 +376,162 @@ try {
   await expect(visualEffect).toBeVisible();
   assert.equal(await visualEffect.innerHTML(), savedFrame);
 
+  await button("Appearance").click();
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Neo",
+  );
+  await page.getByLabel("Piece set", { exact: true }).selectOption("Cburnett");
+  await page
+    .getByLabel("Black piece set", { exact: true })
+    .selectOption("Merida");
+  await button("Close").click();
+  await expect(reopened.locator('[data-piece="b1"]')).toHaveAttribute(
+    "data-piece-set",
+    "Cburnett",
+  );
+
+  const opera =
+    '[Event "The Opera Game"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0';
+  await position(opera);
+  await expect(
+    page.getByRole("heading", { name: "The Opera Game", exact: true }),
+  ).toBeVisible();
+  await expect(board.locator('[data-piece="b1"]')).toHaveAttribute(
+    "data-piece-set",
+    "Cburnett",
+  );
+  await expect(reopened.locator('[data-piece="b8"]')).toHaveAttribute(
+    "data-piece-set",
+    "Merida",
+  );
+  const currentMove = moves.locator('[aria-current="step"]');
+  const moveOne = moves.locator('[data-move-number="1"]');
+  await expect(moveOne.getByRole("button")).toHaveText(["e4", "e5"]);
+  await moveOne.getByRole("button", { name: "e5", exact: true }).click();
+  await expect(currentMove).toHaveText("e5");
+  await expect(reopened.locator(".board")).toHaveAttribute(
+    "data-fen",
+    /4p3\/4P3/,
+  );
+  await board.hover();
+  await page.mouse.wheel(0, 100);
+  await expect(currentMove).toHaveText("Nf3");
+  await page.mouse.wheel(0, -100);
+  await expect(currentMove).toHaveText("e5");
+  await page.mouse.wheel(0, -100);
+  await expect(currentMove).toHaveText("e4");
+  await expect(reopened.locator(".board")).toHaveAttribute(
+    "data-fen",
+    /4P3\/8\/PPPP1PPP/,
+  );
+  await page.waitForTimeout(85);
+  await board.evaluate((node) => {
+    for (let index = 0; index < 5; index++) {
+      node.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 10,
+          cancelable: true,
+          bubbles: true,
+        }),
+      );
+    }
+  });
+  await expect(currentMove).toHaveText("e5");
+  assert.equal(
+    await board.evaluate((node) =>
+      node.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 100,
+          ctrlKey: true,
+          cancelable: true,
+          bubbles: true,
+        }),
+      ),
+    ),
+    true,
+  );
+  await expect(currentMove).toHaveText("e5");
+
+  await reopened
+    .locator(".board")
+    .dispatchEvent("wheel", { deltaY: 100, cancelable: true, bubbles: true });
+  await expect(currentMove).toHaveText("Nf3");
+  await expect(reopened.locator('[data-piece="f3"]')).toHaveAttribute(
+    "data-piece-set",
+    "Cburnett",
+  );
+
+  await button("Last position").click();
+  await expect(currentMove).toHaveText("Rd8#");
+  await expect
+    .poll(() => moves.evaluate((list) => list.scrollTop))
+    .toBeGreaterThan(100);
+  assert(
+    await moves.evaluate(
+      (list) =>
+        list.querySelector('[aria-current="step"]').getBoundingClientRect()
+          .bottom <=
+        list.getBoundingClientRect().bottom + 1,
+    ),
+  );
+  await board.hover();
+  await page.mouse.wheel(0, 100);
+  await expect(currentMove).toHaveText("Rd8#");
+  await button("First position").click();
+  await expect(currentMove).toHaveText("Starting position");
+  await expect.poll(() => moves.evaluate((list) => list.scrollTop)).toBe(0);
+
+  await button("Move panel left").click();
+  const sidebar = page.getByRole("complementary", {
+    name: "Board tools and move list",
+  });
+  assert((await sidebar.boundingBox()).x < (await board.boundingBox()).x);
+  await button("Appearance").click();
+  await page.getByLabel("Piece set", { exact: true }).selectOption("Neo");
+  await button("Close").click();
+  await moveOne.getByRole("button", { name: "e4", exact: true }).click();
+  await expect(reopened.locator('[data-piece="e4"]')).toHaveAttribute(
+    "data-piece-set",
+    "Neo",
+  );
+  await expect(reopened.locator('[data-piece="b8"]')).toHaveAttribute(
+    "data-piece-set",
+    "Merida",
+  );
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.screenshot({ path: path.join(evidence, "pgn-navigation.png") });
+  const styleSave = await download("Save project", "style-mix.obsboard.json");
+  await page.getByLabel("Open board project file").setInputFiles(styleSave);
+  await expect(page.getByRole("status")).toHaveText("Project opened.");
+  await expect(board.locator('[data-piece="e4"]')).toHaveAttribute(
+    "data-piece-set",
+    "Neo",
+  );
+  await expect(board.locator('[data-piece="b8"]')).toHaveAttribute(
+    "data-piece-set",
+    "Merida",
+  );
+
+  await page.setViewportSize({ width: 465, height: 900 });
+  assert((await sidebar.boundingBox()).y > (await board.boundingBox()).y);
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.reload();
+  await expect(button("Move panel left")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await button("Move panel right").click();
+  assert((await sidebar.boundingBox()).x > (await board.boundingBox()).x);
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, laptop layout.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, responsive layouts.",
   );
 } finally {
   await desktop?.close();

@@ -119,12 +119,16 @@ const motionSchema = z.object({
   accentColor: color.optional(),
   accentSpread: z.number().min(0.5).max(2).optional(),
 });
+export const pieceSets = ["Neo", "Cburnett", "Merida", "Custom"] as const;
+const pieceSet = z.enum(pieceSets);
+
 export const styleSchema = z.object({
   light: color,
   dark: color,
   orientation: z.enum(["white", "black"]),
   coordinates: z.boolean(),
-  pieceSet: z.enum(["Cburnett", "Merida", "Custom"]),
+  pieceSet,
+  blackPieceSet: pieceSet.optional(),
 });
 const nodeSchema = z.object({
   id,
@@ -189,7 +193,7 @@ export const defaultStyle: Style = {
   dark: palettes.Green[1],
   orientation: "white",
   coordinates: true,
-  pieceSet: "Cburnett",
+  pieceSet: "Neo",
 };
 
 export function newMotion(preset: Motion["preset"] = "Slide"): Motion {

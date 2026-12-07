@@ -1,0 +1,9 @@
+Neo piece artwork is owned by Chess.com. The standalone board reuses the
+twelve 140 × 140 PNGs already included in public/pieces/neo. See
+docs/NEO_SOURCE_SHA256.txt for the source checksums.
+
+Source mirror:
+https://github.com/GiorgioMegrelli/chess.com-boards-and-pieces/tree/master/pieces/neo
+
+The GPL license for Chess Animation Studio does not relicense the Neo artwork.
+The standalone board is not affiliated with or endorsed by Chess.com.

@@ -8,6 +8,8 @@ import React, {
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import { Board, type Frame } from "./Board";
 import { Inspector, seconds } from "./Inspector";
+import { MoveList } from "./MoveList";
+import { pieceImage, pieceSetFor, pieceSetLabel } from "./pieces";
 import { PositionEditor } from "./PositionEditor";
 import {
   appendMove,
@@ -21,11 +23,11 @@ import {
   newMotion,
   newProject,
   openProject,
-  overlayPlacementLabel,
   palettes,
   pathTo,
   phaseStart,
   phases,
+  pieceSets,
   readAsset,
   timeline,
   type Mark,
@@ -164,7 +166,19 @@ function Capture({ session }: { session: string }) {
   return (
     <main className="capture-stage" data-playing={playing} data-time-ms={at}>
       {display ? (
-        <Board project={display.project} frame={frame} />
+        <Board
+          project={display.project}
+          frame={frame}
+          onWheelStep={
+            display.project.line !== display.project.root
+              ? (direction) =>
+                  window.opener?.postMessage(
+                    { type: "obs-board-step", session, direction },
+                    "*",
+                  )
+              : undefined
+          }
+        />
       ) : (
         <p role="status">Waiting for the board editor…</p>
       )}
@@ -241,10 +255,29 @@ function Editor() {
   const [hint, setHint] = useState(false);
   const [puzzleMode, setPuzzleMode] = useState(false);
   const capture = useRef<CaptureWindow | null>(null);
+  const captureStep = useRef<((direction: -1 | 1) => void) | undefined>(
+    undefined,
+  );
   const [tab, setTab] = useState<"line" | "layer">("line");
+  const [panelSide, setPanelSide] = useState<"left" | "right">(() => {
+    try {
+      return localStorage.getItem("obs-board-panel-side") === "left"
+        ? "left"
+        : "right";
+    } catch {
+      return "right";
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("obs-board-panel-side", panelSide);
+    } catch {
+      // Local files can run with browser storage disabled.
+    }
+  }, [panelSide]);
   const clipboard = useRef<Mark[]>([]);
   const projectFile = useRef<HTMLInputElement>(null);
-  const line = useMemo(() => pathTo(project), [project]);
+  const line = useMemo(() => pathTo(project), [project.nodes, project.line]);
   const clips = useMemo(() => timeline(line), [line]);
   const total = clips.at(-1)?.end ?? 0;
   const node =
@@ -278,18 +311,23 @@ function Editor() {
   };
   useEffect(send, [display]);
   useEffect(() => {
-    const onReady = (event: MessageEvent) => {
+    const onCaptureMessage = (event: MessageEvent) => {
       const target = capture.current;
       if (
         !target ||
         event.source !== target.window ||
-        event.data?.type !== "obs-board-ready" ||
         event.data?.session !== target.session
       )
         return;
-      target.ready = true;
-      setConnected(true);
-      send();
+      if (event.data.type === "obs-board-ready") {
+        target.ready = true;
+        setConnected(true);
+        send();
+      } else if (target.ready && event.data.type === "obs-board-step") {
+        const direction = event.data.direction;
+        if (direction === -1 || direction === 1)
+          captureStep.current?.(direction);
+      }
     };
     const timer = setInterval(() => {
       if (capture.current?.window.closed) {
@@ -297,10 +335,10 @@ function Editor() {
         setConnected(false);
       }
     }, 750);
-    window.addEventListener("message", onReady);
+    window.addEventListener("message", onCaptureMessage);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("message", onReady);
+      window.removeEventListener("message", onCaptureMessage);
     };
   }, []);
   function openCapture() {
@@ -356,15 +394,25 @@ function Editor() {
       if (step) change(step, draft);
     });
   }
-  function reset(next: Project, name: string) {
+  function reset(next: Project, name: string, keepAppearance = false) {
     if (
       dirty &&
       !confirm("Open a different project? This project has unsaved edits.")
     )
       return;
+    if (keepAppearance) {
+      const current = projectRef.current;
+      next.style = { ...current.style };
+      next.customPieces = { ...current.customPieces };
+      const packImages = new Set(Object.values(current.customPieces));
+      next.assets.push(
+        ...current.assets.filter((asset) => packImages.has(asset.id)),
+      );
+    }
     set(next);
     setPast([]);
     setFuture([]);
+    setTab("line");
     setSelected(null);
     setTransport(null);
     setHint(false);
@@ -392,16 +440,39 @@ function Editor() {
     setSelected(null);
   }
   function select(id: string) {
+    const current = projectRef.current;
+    const currentLine =
+      current.line === project.line && current.nodes === project.nodes
+        ? line
+        : pathTo(current);
     set({
-      ...project,
+      ...current,
       selected: id,
-      line: line.some((item) => item.id === id)
-        ? project.line
-        : continuation(project, id),
+      line: currentLine.some((item) => item.id === id)
+        ? current.line
+        : continuation(current, id),
     });
     setTransport(null);
     setSelected(null);
     setHint(false);
+  }
+  function step(direction: -1 | 1) {
+    const current = projectRef.current;
+    const currentLine =
+      current.line === project.line && current.nodes === project.nodes
+        ? line
+        : pathTo(current);
+    const shown =
+      current === project && transport ? visibleNode?.id : current.selected;
+    const position = Math.max(
+      0,
+      currentLine.findIndex((item) => item.id === shown),
+    );
+    const next =
+      currentLine[
+        Math.max(0, Math.min(currentLine.length - 1, position + direction))
+      ];
+    if (next.id !== shown || transport) select(next.id);
   }
   function play(from = 0, to = total, pause = false) {
     if (!total) return;
@@ -566,17 +637,7 @@ function Editor() {
         undo(event.shiftKey);
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
-        select(
-          line[
-            Math.max(
-              0,
-              Math.min(
-                line.length - 1,
-                index + (event.key === "ArrowLeft" ? -1 : 1),
-              ),
-            )
-          ].id,
-        );
+        step(event.key === "ArrowLeft" ? -1 : 1);
       } else if (
         event.key === " " &&
         !(event.target as HTMLElement).closest("button")
@@ -620,10 +681,17 @@ function Editor() {
       setStatus("Select and copy the visible FEN from the text box.");
     }
   };
+  const wheelStep = line.length > 1 && !dialog && !picker ? step : undefined;
+  captureStep.current = wheelStep;
+  const displayIndex =
+    transport && visibleNode ? line.indexOf(visibleNode) : index;
+  const availablePieceSets = pieceSets.filter(
+    (set) => set !== "Custom" || Object.keys(project.customPieces).length > 0,
+  );
   if (boardOnly)
     return (
       <main className="capture-stage board-only">
-        <Board project={project} frame={frame} />
+        <Board project={project} frame={frame} onWheelStep={wheelStep} />
         <button className="leave-board" onClick={() => setBoardOnly(false)}>
           Back to editor · Esc
         </button>
@@ -690,7 +758,7 @@ function Editor() {
           }}
         />
       </header>
-      <main className="workspace">
+      <main className="workspace" data-panel-side={panelSide}>
         <div className="stage-column">
           <div className="stage-heading">
             <div>
@@ -715,6 +783,7 @@ function Editor() {
               selected={selected}
               legal={legal}
               onBoard={onBoard}
+              onWheelStep={wheelStep}
             />
           </div>
           <div className="transport">
@@ -728,8 +797,9 @@ function Editor() {
               </button>
               <button
                 aria-label="Previous position"
-                onClick={() => select(line[Math.max(0, index - 1)].id)}
-                disabled={index === 0}
+                onClick={() => step(-1)}
+                title="Previous position · Scroll up"
+                disabled={displayIndex <= 0}
               >
                 ‹
               </button>
@@ -742,10 +812,9 @@ function Editor() {
               </button>
               <button
                 aria-label="Next position"
-                onClick={() =>
-                  select(line[Math.min(line.length - 1, index + 1)].id)
-                }
-                disabled={index === line.length - 1}
+                onClick={() => step(1)}
+                title="Next position · Scroll down"
+                disabled={displayIndex >= line.length - 1}
               >
                 ›
               </button>
@@ -814,6 +883,7 @@ function Editor() {
                   reset(
                     newProject(DEFAULT_POSITION),
                     "Standard starting position.",
+                    true,
                   )
                 }
               >
@@ -821,7 +891,7 @@ function Editor() {
               </button>
               <button
                 onClick={() =>
-                  reset(example(), "Loaded the knight fork example.")
+                  reset(example(), "Loaded the knight fork example.", true)
                 }
               >
                 Load example
@@ -837,7 +907,30 @@ function Editor() {
             </p>
           )}
         </div>
-        <aside className="sidebar">
+        <aside className="sidebar" aria-label="Board tools and move list">
+          <div className="panel-position">
+            <span>Move panel</span>
+            <div
+              className="segmented"
+              role="group"
+              aria-label="Move panel side"
+            >
+              <button
+                aria-label="Move panel left"
+                aria-pressed={panelSide === "left"}
+                onClick={() => setPanelSide("left")}
+              >
+                Left
+              </button>
+              <button
+                aria-label="Move panel right"
+                aria-pressed={panelSide === "right"}
+                onClick={() => setPanelSide("right")}
+              >
+                Right
+              </button>
+            </div>
+          </div>
           <section className="card overview">
             <label>
               Project title
@@ -892,56 +985,24 @@ function Editor() {
           {tab === "line" ? (
             <>
               <section className="card">
-                <h2>Moves</h2>
-                {line.length === 1 && (
-                  <p className="small muted">
-                    Play a move on the board or paste a PGN.
-                  </p>
-                )}
-                <div className="move-list">
-                  {line.map((step, i) => {
-                    const fen = line[i - 1]?.fen.split(" ");
-                    return (
-                      <button
-                        key={step.id}
-                        className="move-row"
-                        aria-pressed={step.id === node.id}
-                        onClick={() => select(step.id)}
-                      >
-                        <span>
-                          {fen
-                            ? fen[5] + (fen[1] === "b" ? "…" : ".")
-                            : "Start"}
-                        </span>
-                        <strong>{step.san || "Starting position"}</strong>
-                        {step.move && (
-                          <small>
-                            {step.motion.preset} · {step.marks.length} marks ·{" "}
-                            {step.overlays.length} overlays ·{" "}
-                            {seconds(clipDuration(step))}
-                            {step.motion.follow !== "None" &&
-                              ` · ${step.motion.follow} at ${seconds(phaseStart(step.motion, "On landing") + step.motion.delay)}`}
-                            {step.id === node.id &&
-                              step.overlays.map((overlay) => (
-                                <span
-                                  className="move-overlay-summary"
-                                  key={overlay.id}
-                                >
-                                  {overlayPlacementLabel(overlay.square)}
-                                  {" · "}
-                                  {overlay.phase} ·{" "}
-                                  {seconds(
-                                    phaseStart(step.motion, overlay.phase) +
-                                      overlay.offset,
-                                  )}
-                                </span>
-                              ))}
-                          </small>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div className="move-heading">
+                  <h2>Moves</h2>
+                  {line.length > 1 && (
+                    <span className="small muted">
+                      {Math.max(0, displayIndex)} / {line.length - 1}
+                    </span>
+                  )}
                 </div>
+                <p className="small muted">
+                  {line.length > 1
+                    ? "Click a move or scroll over the board to step through the game."
+                    : "Play a move on the board or paste a PGN."}
+                </p>
+                <MoveList
+                  line={line}
+                  active={visibleNode ?? node}
+                  onSelect={select}
+                />
                 <div className="variation-list">
                   {project.nodes.filter((item) => item.parent === node.id)
                     .length > 1 && (
@@ -1092,6 +1153,7 @@ function Editor() {
                   reset(
                     next,
                     "Position loaded. Select a piece or choose a move in the list.",
+                    true,
                   );
                 } catch (cause) {
                   setError((cause as Error).message);
@@ -1116,7 +1178,11 @@ function Editor() {
           fen={node.fen}
           close={() => setDialog(null)}
           apply={(fen) =>
-            reset(newProject(fen, "Custom position"), "Custom position loaded.")
+            reset(
+              newProject(fen, "Custom position"),
+              "Custom position loaded.",
+              true,
+            )
           }
         />
       )}
@@ -1164,24 +1230,6 @@ function Editor() {
               />
             </label>
             <label>
-              Piece set
-              <select
-                value={project.style.pieceSet}
-                onChange={(e) =>
-                  style("pieceSet", e.target.value as Style["pieceSet"])
-                }
-              >
-                <option>Cburnett</option>
-                <option>Merida</option>
-                <option
-                  value="Custom"
-                  disabled={!Object.keys(project.customPieces).length}
-                >
-                  Local piece pack
-                </option>
-              </select>
-            </label>
-            <label>
               Orientation
               <select
                 value={project.style.orientation}
@@ -1202,6 +1250,63 @@ function Editor() {
               Coordinates
             </label>
           </div>
+          <section className="piece-options" aria-label="Piece artwork">
+            <div
+              className="piece-samples"
+              aria-hidden="true"
+              style={{
+                background: `linear-gradient(135deg, ${project.style.light} 50%, ${project.style.dark} 50%)`,
+              }}
+            >
+              <img
+                alt=""
+                src={pieceImage(project, "wN", pieceSetFor(project.style, "w"))}
+              />
+              <img
+                alt=""
+                src={pieceImage(project, "bQ", pieceSetFor(project.style, "b"))}
+              />
+            </div>
+            <div className="fields">
+              <div className="piece-option">
+                <label htmlFor="piece-set">Piece set</label>
+                <select
+                  id="piece-set"
+                  value={project.style.pieceSet}
+                  onChange={(event) =>
+                    style("pieceSet", event.target.value as Style["pieceSet"])
+                  }
+                >
+                  {availablePieceSets.map((set) => (
+                    <option key={set} value={set}>
+                      {pieceSetLabel(set)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="piece-option">
+                <label htmlFor="black-piece-set">Black piece set</label>
+                <select
+                  id="black-piece-set"
+                  value={project.style.blackPieceSet ?? ""}
+                  onChange={(event) =>
+                    style(
+                      "blackPieceSet",
+                      (event.target.value ||
+                        undefined) as Style["blackPieceSet"],
+                    )
+                  }
+                >
+                  <option value="">Match White</option>
+                  {availablePieceSets.map((set) => (
+                    <option key={set} value={set}>
+                      {pieceSetLabel(set)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
           <label className="file-control">
             Import local piece pack
             <input
@@ -1264,6 +1369,7 @@ function Editor() {
                       ...entries.map(([, asset]) => asset),
                     ];
                     draft.style.pieceSet = "Custom";
+                    delete draft.style.blackPieceSet;
                   });
                 } catch (cause) {
                   setError((cause as Error).message);

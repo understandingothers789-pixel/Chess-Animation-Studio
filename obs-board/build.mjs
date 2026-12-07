@@ -5,18 +5,24 @@ import { fileURLToPath } from "node:url";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
 const artwork = {};
-for (const [name, folder] of [
-  ["Cburnett", "cburnett"],
-  ["Merida", "merida"],
+for (const [name, folder, extension] of [
+  ["Neo", "neo", ".png"],
+  ["Cburnett", "cburnett", ".svg"],
+  ["Merida", "merida", ".svg"],
 ]) {
   const source = path.join(root, "public/pieces", folder);
   artwork[name] = {};
   for (const file of await readdir(source)) {
-    if (!file.endsWith(".svg")) continue;
-    artwork[name][path.basename(file, ".svg")] =
-      "data:image/svg+xml;base64," +
+    if (!/^[wb][KQRBNP]\.(svg|png)$/.test(file) || !file.endsWith(extension))
+      continue;
+    artwork[name][path.basename(file, extension)] =
+      (extension === ".png"
+        ? "data:image/png;base64,"
+        : "data:image/svg+xml;base64,") +
       (await readFile(path.join(source, file))).toString("base64");
   }
+  if (Object.keys(artwork[name]).length !== 12)
+    throw Error(`Expected twelve pieces for ${name}.`);
 }
 const sample =
   "data:image/gif;base64," +
@@ -63,6 +69,7 @@ const noticePaths = [
   "docs/licenses/CBURNETT-GPL-2.0-or-later.txt",
   "docs/licenses/MERIDA-GPL-2.0-or-later.txt",
   "docs/THIRD_PARTY.md",
+  "obs-board/NEO-ARTWORK-NOTICE.txt",
   "node_modules/react/LICENSE",
   "node_modules/react-dom/LICENSE",
   "node_modules/zod/LICENSE",

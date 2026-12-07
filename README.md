@@ -1,4 +1,4 @@
-# Chess Animation Studio · 0.2.64
+# Chess Animation Studio · 0.2.65
 
 A desktop editor for animated chess videos. Import a PGN or FEN, shape individual moves, align landings to music, and export MP4.
 
@@ -7,6 +7,8 @@ A desktop editor for animated chess videos. Import a PGN or FEN, shape individua
 Use **Make a chess tip** to draft 5-, 10-, or 30-second portrait lessons. Follow the [OBS setup guide](docs/USER_GUIDE.md#record-a-studio-tip-in-the-v567-obs-collection) to keep your existing camera and mic.
 
 ## Windows downloads
+
+**[Download Chess Animation Studio 0.2.65 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.65/Chess-Animation-Studio-0.2.65-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.65/Chess-Animation-Studio-0.2.65-Windows-x64.zip.sha256)
 
 **[Download Chess Animation Studio 0.2.64 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip.sha256)
 
@@ -167,6 +169,18 @@ The app and the Cburnett/Merida piece assets are distributed under GPL terms; Ne
 ## Version history
 
 Expand any version to read its recorded changes. Older entries may describe the build and validation process used at the time.
+
+<details>
+<summary>0.2.65</summary>
+
+- **Make a chess tip** previews the portrait layout, lesson text, and each shot before you create the draft.
+- Chess tips open with a larger preview, a visual shot strip, and direct lesson text and narration controls. **Full storyboard tools** opens the detailed editing workspace.
+- Set board zoom and click a region to frame a shot. Switch between **Lesson text** and **OBS facecam** after creating the draft. The switch moves the lesson text and preserves other caption layers.
+- **Edit move animation** opens the demonstration move and preset library. **Present for OBS** opens a distinctly named capture window and reuses it when switching between regular and portrait presentations.
+
+Extract the entire ZIP before opening Chess Animation Studio.exe.
+
+</details>
 
 <details>
 <summary>0.2.64</summary>

@@ -1,0 +1,535 @@
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+import { Chess } from "chess.js";
+import {
+  defaultStyle,
+  phaseStart,
+  phases,
+  type Mark,
+  type Node,
+  type Project,
+  type Square,
+} from "./model";
+
+export type Frame = {
+  selected: string;
+  clip?: { id: string; time: number; run: number };
+  hint?: boolean;
+};
+declare const BUILTIN_PIECES: Record<string, Record<string, string>>;
+
+export function squarePoint(square: Square, black: boolean) {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  return black ? [7 - file, rank] : [file, 7 - rank];
+}
+export function pointSquare(file: number, rank: number, black: boolean) {
+  return (
+    black
+      ? String.fromCharCode(104 - file) + (rank + 1)
+      : String.fromCharCode(97 + file) + (8 - rank)
+  ) as Square;
+}
+
+type DecodedFrame = { url: string; end: number };
+const decodedImages = new Map<string, Promise<DecodedFrame[]>>();
+const decoder = (
+  window as unknown as {
+    ImageDecoder?: {
+      new (config: { data: ArrayBuffer; type: string }): {
+        tracks: {
+          ready: Promise<void>;
+          selectedTrack: { frameCount: number } | null;
+        };
+        decode(options: { frameIndex: number }): Promise<{ image: VideoFrame }>;
+        close(): void;
+      };
+    };
+  }
+).ImageDecoder;
+
+function gifFrames(url: string) {
+  if (!decodedImages.has(url)) {
+    decodedImages.set(
+      url,
+      (async () => {
+        if (!decoder) return [];
+        const binary = atob(url.split(",", 2)[1]);
+        const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
+        const reader = new decoder({ data: bytes.buffer, type: "image/gif" });
+        try {
+          await reader.tracks.ready;
+          const count = reader.tracks.selectedTrack?.frameCount ?? 0;
+          if (count > 150) return [];
+          const frames: DecodedFrame[] = [];
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d")!;
+          let time = 0;
+          for (let i = 0; i < count; i++) {
+            const { image } = await reader.decode({ frameIndex: i });
+            try {
+              const scale = Math.min(
+                1,
+                384 / Math.max(image.displayWidth, image.displayHeight),
+              );
+              canvas.width = Math.max(
+                1,
+                Math.round(image.displayWidth * scale),
+              );
+              canvas.height = Math.max(
+                1,
+                Math.round(image.displayHeight * scale),
+              );
+              context.drawImage(image, 0, 0, canvas.width, canvas.height);
+              time += Math.max(
+                20,
+                image.duration ? image.duration / 1000 : 100,
+              );
+              frames.push({ url: canvas.toDataURL(), end: time });
+            } finally {
+              image.close();
+            }
+          }
+          return frames;
+        } finally {
+          reader.close();
+        }
+      })().catch(() => []),
+    );
+    if (decodedImages.size > 6)
+      decodedImages.delete(decodedImages.keys().next().value!);
+  }
+  return decodedImages.get(url)!;
+}
+
+function TimedImage({
+  url,
+  time,
+  loop,
+  fit,
+}: {
+  url: string;
+  time: number;
+  loop: boolean;
+  fit: "contain" | "cover";
+}) {
+  const [frames, setFrames] = useState<DecodedFrame[]>([]);
+  useEffect(() => {
+    if (!url.startsWith("data:image/gif")) return;
+    let live = true;
+    void gifFrames(url).then((result) => {
+      if (live) setFrames(result);
+    });
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  const end = frames.at(-1)?.end ?? 0;
+  const at = end && loop ? time % end : time;
+  const source =
+    (frames.find((frame) => at < frame.end) ?? frames.at(-1))?.url ?? url;
+  return (
+    <img alt="" src={source} style={{ objectFit: fit }} draggable={false} />
+  );
+}
+
+function ease(p: number, name: Node["motion"]["easing"]) {
+  if (name === "Ease out") return 1 - (1 - p) ** 2.4;
+  if (name === "Gentle deceleration") return p + 0.23 * p * (1 - p);
+  if (name === "Smooth") return p * p * (3 - 2 * p);
+  return p;
+}
+
+export function Board({
+  project,
+  frame,
+  interactive,
+  selected,
+  legal = [],
+  onBoard,
+}: {
+  project: Project;
+  frame: Frame;
+  interactive?: boolean;
+  selected?: Square | null;
+  legal?: Square[];
+  onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
+}) {
+  const lookup = useMemo(
+    () => new Map(project.nodes.map((node) => [node.id, node])),
+    [project.nodes],
+  );
+  const staticNode = lookup.get(frame.selected) ?? project.nodes[0];
+  const animated = frame.clip ? lookup.get(frame.clip.id) : undefined;
+  const parent = animated?.parent ? lookup.get(animated.parent) : undefined;
+  const time = frame.clip?.time ?? 0;
+  const motion = animated?.motion;
+  const landing = motion ? motion.before + motion.travel : 0;
+  const travelling = !!(
+    motion &&
+    parent &&
+    animated?.move &&
+    time >= motion.before &&
+    time < landing
+  );
+  const current =
+    animated && parent ? (time < landing ? parent : animated) : staticNode;
+  const board = useMemo(
+    () =>
+      new Chess(current.fen)
+        .board()
+        .flat()
+        .filter((piece) => piece !== null),
+    [current.fen],
+  );
+  const black = project.style.orientation === "black";
+  const positionOf = (sq: Square) => squarePoint(sq, black);
+  const moving = animated?.move;
+  const raw = travelling && motion ? (time - motion.before) / motion.travel : 0;
+  const progress = motion ? ease(raw, motion.easing) : 0;
+  const arc = Math.sin(raw * Math.PI);
+  const phase = motion
+    ? phases[
+        time < motion.before
+          ? 0
+          : time < landing
+            ? 1
+            : time < landing + 100
+              ? 2
+              : 3
+      ]
+    : undefined;
+  const marks = current.marks.filter((mark) => mark.phase === "Position");
+  if (animated && phase)
+    marks.push(...animated.marks.filter((mark) => mark.phase === phase));
+  if (frame.hint) {
+    const answer = project.nodes.find((node) => node.id === project.line);
+    let first = answer;
+    while (first?.parent && first.parent !== project.root)
+      first = lookup.get(first.parent);
+    if (first?.move)
+      marks.push({
+        id: "hint",
+        kind: "arrow",
+        from: first.move.from,
+        to: first.move.to,
+        color: "#ffd77c",
+        opacity: 0.9,
+        width: 0.13,
+        phase: "Position",
+      });
+  }
+  const pointer = useRef<{ from: Square; mode: "move" | "mark" } | null>(null);
+  const squareAt = (event: PointerEvent<HTMLDivElement>) => {
+    const target = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-square]");
+    return target && event.currentTarget.contains(target)
+      ? (target.dataset.square as Square)
+      : undefined;
+  };
+  const pieceUrl = (key: string) => {
+    const custom =
+      project.style.pieceSet === "Custom" &&
+      project.assets.find(
+        (asset) =>
+          asset.id ===
+          project.customPieces[key as keyof Project["customPieces"]],
+      );
+    return custom
+      ? custom.data
+      : (BUILTIN_PIECES[project.style.pieceSet] ?? BUILTIN_PIECES.Cburnett)[
+          key
+        ];
+  };
+  const followAt = motion
+    ? (time - landing - motion.delay) / motion.followDuration
+    : -1;
+  const follow =
+    motion &&
+    moving &&
+    motion.follow !== "None" &&
+    followAt >= 0 &&
+    followAt < 1;
+  const camera =
+    travelling && motion?.preset === "Zoom"
+      ? 1 + arc * motion.strength * 0.12
+      : 1;
+  return (
+    <div
+      className="board"
+      data-fen={current.fen}
+      aria-label="Chessboard"
+      style={
+        {
+          "--light": project.style.light ?? defaultStyle.light,
+          "--dark": project.style.dark ?? defaultStyle.dark,
+        } as React.CSSProperties
+      }
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={
+        interactive
+          ? (event) => {
+              if (event.button !== 0 && event.button !== 2) return;
+              const from = squareAt(event);
+              if (!from) return;
+              event.preventDefault();
+              pointer.current = {
+                from,
+                mode: event.button === 2 ? "mark" : "move",
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }
+          : undefined
+      }
+      onPointerUp={
+        interactive
+          ? (event) => {
+              const start = pointer.current,
+                to = squareAt(event);
+              pointer.current = null;
+              if (start && to) onBoard?.(start.from, to, start.mode);
+            }
+          : undefined
+      }
+      onLostPointerCapture={() => {
+        pointer.current = null;
+      }}
+    >
+      <div className="board-stage" style={{ transform: `scale(${camera})` }}>
+        <div className="board-grid">
+          {Array.from({ length: 64 }, (_, i) => {
+            const file = i % 8,
+              rank = Math.floor(i / 8),
+              square = pointSquare(file, rank, black);
+            const className = [
+              "tile",
+              (file + rank) % 2 ? "dark" : "light",
+              selected === square ? "selected" : "",
+              legal.includes(square) ? "legal" : "",
+            ].join(" ");
+            const coordinates = project.style.coordinates && (
+              <>
+                {file === 0 && <span className="rank">{square[1]}</span>}
+                {rank === 7 && <span className="file">{square[0]}</span>}
+              </>
+            );
+            return interactive ? (
+              <button
+                key={square}
+                className={className}
+                data-square={square}
+                aria-label={`Square ${square}`}
+                onClick={(event) => {
+                  if (event.detail === 0) onBoard?.(square, square, "move");
+                }}
+              >
+                {coordinates}
+              </button>
+            ) : (
+              <div key={square} className={className}>
+                {coordinates}
+              </div>
+            );
+          })}
+        </div>
+        <Marks marks={marks} black={black} kind="fill" />
+        {board.map((piece) => {
+          const [x, y] = positionOf(piece.square);
+          let shiftX = 0,
+            shiftY = 0,
+            rotation = 0,
+            scale = 1;
+          let movingPiece = false;
+          if (travelling && moving && motion) {
+            const castling =
+              piece.type === "r" &&
+              piece.square[1] === moving.from[1] &&
+              moving.from[0] === "e" &&
+              Math.abs(moving.from.charCodeAt(0) - moving.to.charCodeAt(0)) ===
+                2 &&
+              (moving.to[0] === "g"
+                ? piece.square[0] === "h"
+                : piece.square[0] === "a") &&
+              new Chess(parent!.fen).get(moving.from)?.type === "k";
+            if (piece.square === moving.from || castling) {
+              const destination = castling
+                ? (((moving.to[0] === "g" ? "f" : "d") +
+                    moving.to[1]) as Square)
+                : moving.to;
+              const [toX, toY] = positionOf(destination);
+              shiftX = (toX - x) * progress;
+              shiftY =
+                (toY - y) * progress - (castling ? 0 : motion.lift * arc);
+              rotation = castling ? 0 : motion.rotation * progress;
+              const midpoint =
+                raw < 0.5
+                  ? motion.startScale +
+                    (motion.peakScale - motion.startScale) * raw * 2
+                  : motion.peakScale +
+                    (motion.endScale - motion.peakScale) * (raw - 0.5) * 2;
+              const settle = Math.min(1, raw / 0.08, (1 - raw) / 0.08);
+              scale = castling ? 1 : 1 + (midpoint - 1) * settle;
+              movingPiece = true;
+            }
+          }
+          return (
+            <div
+              key={piece.square}
+              className={`piece ${movingPiece ? "moving-piece" : ""}`}
+              data-piece={piece.square}
+              style={{
+                left: `${(x + shiftX) * 12.5}%`,
+                top: `${(y + shiftY) * 12.5}%`,
+                transform: `rotate(${rotation}deg) scale(${scale})`,
+              }}
+            >
+              <img
+                src={pieceUrl(piece.color + piece.type.toUpperCase())}
+                alt=""
+                draggable={false}
+              />
+            </div>
+          );
+        })}
+        <Marks marks={marks} black={black} kind="lines" />
+        {follow &&
+          motion &&
+          moving &&
+          (() => {
+            const [x, y] = positionOf(moving.to);
+            return (
+              <div
+                className={`follow ${motion.follow === "Target ring" ? "ring" : motion.follow.toLowerCase()}`}
+                style={{
+                  left: `${x * 12.5}%`,
+                  top: `${y * 12.5}%`,
+                  opacity: (1 - followAt) * motion.strength,
+                  transform: `scale(${1 + followAt * 0.38})`,
+                }}
+              />
+            );
+          })()}
+        {animated?.overlays.map((overlay) => {
+          const local =
+            time - phaseStart(animated.motion, overlay.phase) - overlay.offset;
+          if (local < 0 || local >= overlay.duration) return null;
+          const asset = project.assets.find((a) => a.id === overlay.asset);
+          if (!asset) return null;
+          const square =
+            overlay.square === "start" ? moving?.from : overlay.square;
+          const full = !square || square === "board";
+          const [x, y] = full ? [0, 0] : positionOf(square as Square);
+          const opacity = overlay.fade
+            ? Math.min(
+                1,
+                local / overlay.fade,
+                (overlay.duration - local) / overlay.fade,
+              )
+            : 1;
+          return (
+            <div
+              className="media-overlay"
+              key={overlay.id + ":" + frame.clip?.run}
+              data-overlay={overlay.id}
+              style={{
+                left: `${x * 12.5}%`,
+                top: `${y * 12.5}%`,
+                width: full ? "100%" : "12.5%",
+                height: full ? "100%" : "12.5%",
+                opacity,
+              }}
+            >
+              <TimedImage
+                url={asset.data}
+                time={local}
+                loop={overlay.loop}
+                fit={overlay.fit}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Marks({
+  marks,
+  black,
+  kind,
+}: {
+  marks: Mark[];
+  black: boolean;
+  kind: "fill" | "lines";
+}) {
+  return (
+    <svg className={`marks marks-${kind}`} viewBox="0 0 8 8" aria-hidden="true">
+      {marks
+        .filter((mark) =>
+          kind === "fill" ? mark.kind === "fill" : mark.kind !== "fill",
+        )
+        .map((mark) => {
+          const [x, y] = squarePoint(mark.from, black);
+          if (mark.kind === "fill")
+            return (
+              <rect
+                data-mark={mark.kind}
+                key={mark.id}
+                x={x}
+                y={y}
+                width="1"
+                height="1"
+                fill={mark.color}
+                opacity={mark.opacity}
+              />
+            );
+          if (mark.kind === "circle")
+            return (
+              <circle
+                data-mark={mark.kind}
+                key={mark.id}
+                cx={x + 0.5}
+                cy={y + 0.5}
+                r=".42"
+                fill="none"
+                stroke={mark.color}
+                strokeWidth={mark.width}
+                opacity={mark.opacity}
+              />
+            );
+          const [toX, toY] = squarePoint(mark.to, black);
+          const length = Math.hypot(toX - x, toY - y) || 1;
+          const ux = (toX - x) / length,
+            uy = (toY - y) / length;
+          const tx = toX + 0.5,
+            ty = toY + 0.5,
+            head = Math.max(0.23, mark.width * 2.2);
+          const bx = tx - head * ux,
+            by = ty - head * uy;
+          return (
+            <g data-mark={mark.kind} key={mark.id} opacity={mark.opacity}>
+              <line
+                x1={x + 0.5}
+                y1={y + 0.5}
+                x2={bx}
+                y2={by}
+                stroke={mark.color}
+                strokeLinecap="round"
+                strokeWidth={mark.width}
+              />
+              <polygon
+                fill={mark.color}
+                points={`${tx},${ty} ${bx - uy * head * 0.6},${by + ux * head * 0.6} ${bx + uy * head * 0.6},${by - ux * head * 0.6}`}
+              />
+            </g>
+          );
+        })}
+    </svg>
+  );
+}

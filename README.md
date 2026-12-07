@@ -6,6 +6,10 @@ A desktop editor for animated chess videos. Import a PGN or FEN, shape individua
 
 Use **Make a chess tip** to draft 5-, 10-, or 30-second portrait lessons. Follow the [OBS setup guide](docs/USER_GUIDE.md#record-a-studio-tip-in-the-v567-obs-collection) to keep your existing camera and mic.
 
+## Standalone OBS Chess Board
+
+Open the offline board to plan tactics puzzles with arrows, per-move animations and GIF overlays. OBS captures its separate board window. [Downloadable HTML and V5.67 setup guide](obs-board/README.md)
+
 ## Windows downloads
 
 **[Download Chess Animation Studio 0.2.66 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.66/Chess-Animation-Studio-0.2.66-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.66/Chess-Animation-Studio-0.2.66-Windows-x64.zip.sha256)

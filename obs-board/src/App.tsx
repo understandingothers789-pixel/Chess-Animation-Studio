@@ -1,0 +1,1303 @@
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Chess, DEFAULT_POSITION } from "chess.js";
+import { Board, type Frame } from "./Board";
+import { Inspector, seconds } from "./Inspector";
+import { PositionEditor } from "./PositionEditor";
+import {
+  appendMove,
+  clipDuration,
+  continuation,
+  defaultStyle,
+  exportPgn,
+  makeMark,
+  newFromPgn,
+  newId,
+  newMotion,
+  newProject,
+  openProject,
+  palettes,
+  pathTo,
+  phaseStart,
+  phases,
+  readAsset,
+  timeline,
+  type Mark,
+  type MoveInput,
+  type Node,
+  type Project,
+  type Square,
+  type Style,
+} from "./model";
+
+declare const EXAMPLE_GIF: string;
+type Tool = "move" | Mark["kind"];
+type Transport = {
+  from: number;
+  to: number;
+  at: number;
+  epoch: number | null;
+  run: number;
+};
+type Display = { project: Project; transport: Transport | null; hint: boolean };
+type PositionInfo = { display: Display; session: string };
+type CaptureWindow = { window: Window; session: string; ready: boolean };
+
+function example() {
+  const p = newFromPgn(
+    '[Event "The knight fork"]\n[SetUp "1"]\n[FEN "4q1k1/5p1p/8/7N/8/8/5PPP/6K1 w - - 0 1"]\n\n1. Nf6+ Kh8 2. Nxe8 *',
+  );
+  const first = p.nodes[1];
+  first.motion = {
+    ...newMotion("Flip"),
+    before: 720,
+    after: 1250,
+    follow: "Target ring",
+  };
+  first.marks = [
+    { ...makeMark("arrow", "h5", "f6"), phase: "Before move" },
+    { ...makeMark("fill", "f6"), color: "#55d9bc" },
+  ];
+  p.nodes[2].motion.after = 750;
+  p.nodes[3].motion = {
+    ...newMotion("Soft landing"),
+    follow: "Pulse",
+    after: 1100,
+  };
+  p.assets = [{ id: "fork-gif", name: "Fork example.gif", data: EXAMPLE_GIF }];
+  first.overlays = [
+    {
+      id: newId(),
+      asset: "fork-gif",
+      square: "start",
+      phase: "Before move",
+      offset: 0,
+      duration: 440,
+      fade: 60,
+      fit: "cover",
+      loop: false,
+    },
+  ];
+  return p;
+}
+
+function timed(transport: Transport, now = Date.now()) {
+  return Math.min(
+    transport.to,
+    transport.at +
+      (transport.epoch === null ? 0 : Math.max(0, now - transport.epoch)),
+  );
+}
+
+function useDisplay(display: Display | null) {
+  const p = display?.project;
+  const playback = display?.transport;
+  const clips = useMemo(() => (p ? timeline(pathTo(p)) : []), [p]);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!playback || playback.epoch === null) return;
+    let frame = 0;
+    const tick = () => {
+      const current = Date.now();
+      setNow(current);
+      if (timed(playback, current) < playback.to)
+        frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [playback]);
+  const at = playback ? timed(playback, now) : 0;
+  const clip =
+    playback &&
+    (clips.find((item) => at >= item.start && at < item.end) ??
+      (at >= (clips.at(-1)?.end ?? Infinity) ? clips.at(-1) : undefined));
+  // Preserve the selected move's final frame when auditioning one clip.
+  const finalClip =
+    playback && at === playback.to && playback.from < playback.to
+      ? clips.find((item) => item.end === playback.to)
+      : undefined;
+  const active = finalClip || clip;
+  const frame: Frame = {
+    selected: p?.selected ?? "",
+    hint: display?.hint && !active,
+  };
+  if (active && playback)
+    frame.clip = {
+      id: active.node.id,
+      time: at - active.start,
+      run: playback.run,
+    };
+  return {
+    frame,
+    at,
+    playing: !!playback && playback.epoch !== null && at < playback.to,
+  };
+}
+
+function Capture({ session }: { session: string }) {
+  const [display, setDisplay] = useState<Display | null>(null);
+  const { frame, at, playing } = useDisplay(display);
+  useEffect(() => {
+    document.title = "OBS Chess Board — Capture";
+    document.body.classList.add("capture");
+    const receiver = (event: MessageEvent) => {
+      if (
+        event.source !== window.opener ||
+        event.data?.type !== "obs-board-state" ||
+        event.data?.session !== session
+      )
+        return;
+      setDisplay((event.data as PositionInfo).display);
+    };
+    window.addEventListener("message", receiver);
+    window.opener?.postMessage({ type: "obs-board-ready", session }, "*");
+    return () => {
+      window.removeEventListener("message", receiver);
+    };
+  }, [session]);
+  return (
+    <main className="capture-stage" data-playing={playing} data-time-ms={at}>
+      {display ? (
+        <Board project={display.project} frame={frame} />
+      ) : (
+        <p role="status">Waiting for the board editor…</p>
+      )}
+    </main>
+  );
+}
+
+function Dialog({
+  title,
+  children,
+  close,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+}) {
+  const host = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    host.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={host}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
+      <header>
+        <h2>{title}</h2>
+        <button onClick={close}>Close</button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+function download(filename: string, content: string, type: string) {
+  const objectUrl = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = objectUrl;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export function App() {
+  const session = new URLSearchParams(location.hash.slice(1)).get("capture");
+  return session ? <Capture session={session} /> : <Editor />;
+}
+
+function Editor() {
+  const [project, setProject] = useState(example);
+  const projectRef = useRef(project);
+  const [past, setPast] = useState<Project[]>([]);
+  const [future, setFuture] = useState<Project[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [tool, setTool] = useState<Tool>("move");
+  const [selected, setSelected] = useState<Square | null>(null);
+  const [transport, setTransport] = useState<Transport | null>(null);
+  const run = useRef(0);
+  const [status, setStatus] = useState(
+    "Select a square to move a piece, or right-drag to mark the board.",
+  );
+  const [error, setError] = useState("");
+  const [dialog, setDialog] = useState<
+    "import" | "position" | "appearance" | null
+  >(null);
+  const [sourceText, setSourceText] = useState("");
+  const [picker, setPicker] = useState<MoveInput | null>(null);
+  const [boardOnly, setBoardOnly] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [hint, setHint] = useState(false);
+  const [puzzleMode, setPuzzleMode] = useState(false);
+  const capture = useRef<CaptureWindow | null>(null);
+  const [tab, setTab] = useState<"line" | "layer">("line");
+  const clipboard = useRef<Mark[]>([]);
+  const projectFile = useRef<HTMLInputElement>(null);
+  const line = useMemo(() => pathTo(project), [project]);
+  const clips = useMemo(() => timeline(line), [line]);
+  const total = clips.at(-1)?.end ?? 0;
+  const node =
+    project.nodes.find((item) => item.id === project.selected) ??
+    project.nodes[0];
+  const index = line.indexOf(node);
+  const display = useMemo(
+    () => ({ project, transport, hint }),
+    [project, transport, hint],
+  );
+  const displayRef = useRef(display);
+  displayRef.current = display;
+  const { frame, at, playing } = useDisplay(display);
+  const clip = clips.find((value) => value.node.id === node.id);
+  const moveGame = useMemo(() => new Chess(node.fen), [node.fen]);
+  const legal = selected
+    ? moveGame.moves({ square: selected, verbose: true }).map((move) => move.to)
+    : [];
+
+  const send = () => {
+    const target = capture.current;
+    if (target?.ready && !target.window.closed)
+      target.window.postMessage(
+        {
+          type: "obs-board-state",
+          session: target.session,
+          display: displayRef.current,
+        },
+        "*",
+      );
+  };
+  useEffect(send, [display]);
+  useEffect(() => {
+    const onReady = (event: MessageEvent) => {
+      const target = capture.current;
+      if (
+        !target ||
+        event.source !== target.window ||
+        event.data?.type !== "obs-board-ready" ||
+        event.data?.session !== target.session
+      )
+        return;
+      target.ready = true;
+      setConnected(true);
+      send();
+    };
+    const timer = setInterval(() => {
+      if (capture.current?.window.closed) {
+        capture.current = null;
+        setConnected(false);
+      }
+    }, 750);
+    window.addEventListener("message", onReady);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("message", onReady);
+    };
+  }, []);
+  function openCapture() {
+    if (capture.current && !capture.current.window.closed) {
+      capture.current.window.focus();
+      send();
+      return;
+    }
+    const token = newId();
+    const url = new URL(location.href);
+    url.hash = new URLSearchParams({ capture: token }).toString();
+    const opened = window.open(
+      url.href,
+      "obs-board-" + token,
+      "popup,width=752,height=752",
+    );
+    if (!opened) {
+      setBoardOnly(true);
+      setStatus(
+        "Popup blocked. Capture this tab in board-only mode and press Esc to return.",
+      );
+      return;
+    }
+    capture.current = { window: opened, session: token, ready: false };
+    setStatus(
+      "Capture window opened. Select OBS Chess Board — Capture in OBS Window Capture.",
+    );
+  }
+
+  function set(next: Project) {
+    projectRef.current = next;
+    setProject(next);
+  }
+  function edit(change: (draft: Project) => void) {
+    try {
+      const previous = projectRef.current;
+      const draft = structuredClone(previous);
+      change(draft);
+      if (JSON.stringify(draft) === JSON.stringify(previous)) return;
+      setPast((items) => [...items.slice(-49), previous]);
+      setFuture([]);
+      set(draft);
+      setDirty(true);
+      setError("");
+    } catch (cause) {
+      setError((cause as Error).message);
+    }
+  }
+  function editNode(change: (step: Node, draft: Project) => void) {
+    const target = node.id;
+    edit((draft) => {
+      const step = draft.nodes.find((item) => item.id === target);
+      if (step) change(step, draft);
+    });
+  }
+  function reset(next: Project, name: string) {
+    if (
+      dirty &&
+      !confirm("Open a different project? This project has unsaved edits.")
+    )
+      return;
+    set(next);
+    setPast([]);
+    setFuture([]);
+    setSelected(null);
+    setTransport(null);
+    setHint(false);
+    setPuzzleMode(false);
+    setDialog(null);
+    setSourceText("");
+    setDirty(false);
+    setError("");
+    setStatus(name);
+  }
+  function undo(redo = false) {
+    const entries = redo ? future : past;
+    const next = entries.at(-1);
+    if (!next) return;
+    if (redo) {
+      setPast([...past, project]);
+      setFuture(future.slice(0, -1));
+    } else {
+      setFuture([...future, project]);
+      setPast(past.slice(0, -1));
+    }
+    set(next);
+    setDirty(true);
+    setTransport(null);
+    setSelected(null);
+  }
+  function select(id: string) {
+    set({
+      ...project,
+      selected: id,
+      line: line.some((item) => item.id === id)
+        ? project.line
+        : continuation(project, id),
+    });
+    setTransport(null);
+    setSelected(null);
+    setHint(false);
+  }
+  function play(from = 0, to = total, pause = false) {
+    if (!total) return;
+    setSelected(null);
+    setHint(false);
+    setTransport({
+      from,
+      to,
+      at: from,
+      epoch: pause ? null : Date.now(),
+      run: ++run.current,
+    });
+  }
+  function seekMove(local: number) {
+    if (!clip) return;
+    setTransport({
+      from: clip.start,
+      to: clip.end,
+      at: Math.max(clip.start, Math.min(clip.end, clip.start + local)),
+      epoch: null,
+      run: transport?.run ?? ++run.current,
+    });
+  }
+  function toggle() {
+    if (!transport || at >= transport.to) {
+      play();
+      return;
+    }
+    setTransport({
+      ...transport,
+      at: timed(transport),
+      epoch: playing ? null : Date.now(),
+    });
+  }
+
+  useEffect(() => {
+    const api = {
+      getTimeline: () => ({
+        unit: "ms",
+        duration: total,
+        moves: clips.map(({ node, start, end }) => ({
+          id: node.id,
+          san: node.san,
+          start,
+          end,
+        })),
+      }),
+      renderAt: (time: number) => {
+        if (!Number.isFinite(time))
+          throw Error("Expected a finite time in milliseconds.");
+        if (!total) return;
+        setHint(false);
+        setTransport({
+          from: 0,
+          to: total,
+          at: Math.max(0, Math.min(total, time)),
+          epoch: null,
+          run: run.current,
+        });
+      },
+    };
+    Object.assign(window, { obsChessBoard: api });
+  }, [clips, total]);
+
+  function playMove(input: MoveInput) {
+    const old = node.id;
+    edit((draft) => {
+      const result = appendMove(draft, old, input);
+      const existingPath = pathTo(draft).some((item) => item.id === result.id);
+      if (!existingPath) draft.line = continuation(draft, result.id);
+      draft.selected = result.id;
+    });
+    setPicker(null);
+    setSelected(null);
+    setHint(false);
+    setTransport(null);
+  }
+
+  function onBoard(from: Square, to: Square, action: "move" | "mark") {
+    setTransport(null);
+    const markType =
+      action === "mark"
+        ? from === to
+          ? "fill"
+          : "arrow"
+        : tool !== "move"
+          ? tool
+          : null;
+    if (markType) {
+      const target = markType === "arrow" ? to : from;
+      if (markType === "arrow" && from === to)
+        return setStatus("Drag from the arrow’s start to its destination.");
+      editNode((step) => {
+        const existing = step.marks.findIndex(
+          (item) =>
+            item.kind === markType && item.from === from && item.to === target,
+        );
+        if (existing >= 0) step.marks.splice(existing, 1);
+        else if (step.marks.length < 100)
+          step.marks.push(makeMark(markType, from, target));
+      });
+      return;
+    }
+    if (transport) {
+      setStatus(
+        "Preview stopped at the selected position. You can play moves on the board now.",
+      );
+      return;
+    }
+    const origin = from === to && selected && selected !== to ? selected : from;
+    if (origin === to) {
+      const piece = moveGame.get(from);
+      setSelected(
+        piece?.color === moveGame.turn()
+          ? selected === from
+            ? null
+            : from
+          : null,
+      );
+      return;
+    }
+    const moves = moveGame
+      .moves({ square: origin, verbose: true })
+      .filter((move) => move.to === to);
+    if (!moves.length) {
+      setSelected(moveGame.get(to)?.color === moveGame.turn() ? to : null);
+      setStatus("Choose a legal move.");
+      return;
+    }
+    if (moves.some((move) => move.promotion)) {
+      setPicker({ from: origin, to });
+      return;
+    }
+    playMove({ from: origin, to });
+  }
+
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (boardOnly) setBoardOnly(false);
+        else setSelected(null);
+        return;
+      }
+      if (
+        dialog ||
+        picker ||
+        (event.target as HTMLElement).closest(
+          "input,textarea,select,[contenteditable]",
+        )
+      )
+        return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        undo(event.shiftKey);
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        select(
+          line[
+            Math.max(
+              0,
+              Math.min(
+                line.length - 1,
+                index + (event.key === "ArrowLeft" ? -1 : 1),
+              ),
+            )
+          ].id,
+        );
+      } else if (
+        event.key === " " &&
+        !(event.target as HTMLElement).closest("button")
+      ) {
+        event.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+
+  const style = <K extends keyof Style>(key: K, value: Style[K]) =>
+    edit((draft) => {
+      draft.style[key] = value;
+    });
+  const flip = () =>
+    style(
+      "orientation",
+      project.style.orientation === "white" ? "black" : "white",
+    );
+  const fileName =
+    project.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "Chess Board";
+  const frameNode = frame.clip
+    ? project.nodes.find((item) => item.id === frame.clip?.id)
+    : node;
+  const visibleNode =
+    frame.clip &&
+    frameNode?.parent &&
+    frame.clip.time < phaseStart(frameNode.motion, "On landing")
+      ? project.nodes.find((item) => item.id === frameNode.parent)
+      : frameNode;
+  const copyFen = async () => {
+    const fen = visibleNode?.fen ?? node.fen;
+    try {
+      await navigator.clipboard.writeText(fen);
+      setStatus("Copied the visible position as FEN.");
+    } catch {
+      setSourceText(fen);
+      setDialog("import");
+      setStatus("Select and copy the visible FEN from the text box.");
+    }
+  };
+  if (boardOnly)
+    return (
+      <main className="capture-stage board-only">
+        <Board project={project} frame={frame} />
+        <button className="leave-board" onClick={() => setBoardOnly(false)}>
+          Back to editor · Esc
+        </button>
+      </main>
+    );
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="identity">
+          <span aria-hidden="true" className="logo">
+            ♞
+          </span>
+          <div>
+            <h1>OBS Chess Board</h1>
+            <small>Local tactics and short-form lessons</small>
+          </div>
+        </div>
+        <div className="button-row">
+          <button
+            onClick={() => {
+              setDialog("import");
+              setError("");
+            }}
+          >
+            Paste FEN or PGN
+          </button>
+          <button onClick={() => projectFile.current?.click()}>
+            Open project
+          </button>
+          <button
+            onClick={() => {
+              download(
+                fileName + ".obsboard.json",
+                JSON.stringify(project),
+                "application/json",
+              );
+              setDirty(false);
+              setStatus("Project saved with its local media.");
+            }}
+          >
+            Save project
+          </button>
+          <button className="primary" onClick={openCapture}>
+            {connected ? "Focus capture view" : "Open capture view"}
+          </button>
+        </div>
+        <input
+          ref={projectFile}
+          hidden
+          type="file"
+          accept=".json,application/json"
+          aria-label="Open board project file"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            try {
+              if (file.size > 24_000_000)
+                throw Error("Choose a project file under 24 MB.");
+              reset(openProject(await file.text()), "Project opened.");
+            } catch (cause) {
+              setError((cause as Error).message);
+            }
+          }}
+        />
+      </header>
+      <main className="workspace">
+        <div className="stage-column">
+          <div className="stage-heading">
+            <div>
+              <span className="eyebrow">
+                {connected ? "● Capture connected" : "Board editor"}
+              </span>
+              <h2>{project.title}</h2>
+            </div>
+            <div className="button-row">
+              <button onClick={() => setDialog("appearance")}>
+                Appearance
+              </button>
+              <button onClick={flip}>Flip board</button>
+              <button onClick={() => setBoardOnly(true)}>Board only</button>
+            </div>
+          </div>
+          <div className="board-wrap">
+            <Board
+              project={project}
+              frame={frame}
+              interactive={!playing}
+              selected={selected}
+              legal={legal}
+              onBoard={onBoard}
+            />
+          </div>
+          <div className="transport">
+            <div className="button-row">
+              <button
+                aria-label="First position"
+                onClick={() => select(line[0].id)}
+                disabled={index === 0 && !transport}
+              >
+                ⏮
+              </button>
+              <button
+                aria-label="Previous position"
+                onClick={() => select(line[Math.max(0, index - 1)].id)}
+                disabled={index === 0}
+              >
+                ‹
+              </button>
+              <button className="primary" onClick={toggle} disabled={!total}>
+                {playing
+                  ? "Pause"
+                  : transport && at < transport.to
+                    ? "Resume playback"
+                    : "Play sequence"}
+              </button>
+              <button
+                aria-label="Next position"
+                onClick={() =>
+                  select(line[Math.min(line.length - 1, index + 1)].id)
+                }
+                disabled={index === line.length - 1}
+              >
+                ›
+              </button>
+              <button
+                aria-label="Last position"
+                onClick={() => select(line.at(-1)!.id)}
+                disabled={index === line.length - 1 && !transport}
+              >
+                ⏭
+              </button>
+              {transport && (
+                <button onClick={() => setTransport(null)}>Stop</button>
+              )}
+            </div>
+            <span className="clock">
+              {seconds(transport ? at : (clip?.end ?? 0))} / {seconds(total)}
+            </span>
+          </div>
+          {clip ? (
+            <section className="timeline card" aria-label="Move timeline">
+              <div className="timeline-heading">
+                <h2>
+                  {node.san} <small>· {node.motion.preset}</small>
+                </h2>
+                <button onClick={() => play(clip.start, clip.end)}>
+                  Play this move
+                </button>
+              </div>
+              <div className="phase-row">
+                {phases.map((phase) => (
+                  <button
+                    key={phase}
+                    onClick={() => seekMove(phaseStart(node.motion, phase))}
+                  >
+                    <strong>{phase}</strong>
+                    <small>{seconds(phaseStart(node.motion, phase))}</small>
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                aria-label="Seek selected move"
+                min="0"
+                step="1"
+                max={clipDuration(node)}
+                value={
+                  transport
+                    ? Math.max(0, Math.min(clipDuration(node), at - clip.start))
+                    : clipDuration(node)
+                }
+                onChange={(e) => seekMove(e.target.valueAsNumber)}
+              />
+            </section>
+          ) : (
+            <div className="card start-tools button-row">
+              <button
+                onClick={() => {
+                  setDialog("position");
+                  setError("");
+                }}
+              >
+                Position editor
+              </button>
+              <button
+                onClick={() =>
+                  reset(
+                    newProject(DEFAULT_POSITION),
+                    "Standard starting position.",
+                  )
+                }
+              >
+                New standard game
+              </button>
+              <button
+                onClick={() =>
+                  reset(example(), "Loaded the knight fork example.")
+                }
+              >
+                Load example
+              </button>
+            </div>
+          )}
+          <p className="notice" role="status">
+            {status}
+          </p>
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <aside className="sidebar">
+          <section className="card overview">
+            <label>
+              Project title
+              <input
+                value={project.title}
+                maxLength={100}
+                onChange={(e) => {
+                  const title = e.target.value;
+                  if (title)
+                    edit((draft) => {
+                      draft.title = title;
+                    });
+                }}
+              />
+            </label>
+            <div className="button-row">
+              <button disabled={!past.length} onClick={() => undo()}>
+                Undo
+              </button>
+              <button disabled={!future.length} onClick={() => undo(true)}>
+                Redo
+              </button>
+              <button onClick={() => void copyFen()}>Copy FEN</button>
+              <button
+                disabled={line.length < 2}
+                onClick={() =>
+                  download(
+                    fileName + ".pgn",
+                    exportPgn(project),
+                    "application/x-chess-pgn",
+                  )
+                }
+              >
+                Export PGN
+              </button>
+            </div>
+          </section>
+          <div className="tab-row" role="group" aria-label="Editor panel">
+            <button
+              aria-pressed={tab === "line"}
+              onClick={() => setTab("line")}
+            >
+              Moves & puzzle
+            </button>
+            <button
+              aria-pressed={tab === "layer"}
+              onClick={() => setTab("layer")}
+            >
+              Marks & effects
+            </button>
+          </div>
+          {tab === "line" ? (
+            <>
+              <section className="card">
+                <h2>Moves</h2>
+                {line.length === 1 && (
+                  <p className="small muted">
+                    Play a move on the board or paste a PGN.
+                  </p>
+                )}
+                <div className="move-list">
+                  {line.map((step, i) => {
+                    const fen = line[i - 1]?.fen.split(" ");
+                    return (
+                      <button
+                        key={step.id}
+                        className="move-row"
+                        aria-pressed={step.id === node.id}
+                        onClick={() => select(step.id)}
+                      >
+                        <span>
+                          {fen
+                            ? fen[5] + (fen[1] === "b" ? "…" : ".")
+                            : "Start"}
+                        </span>
+                        <strong>{step.san || "Starting position"}</strong>
+                        {step.move && (
+                          <small>
+                            {step.motion.preset} · {step.marks.length} marks ·{" "}
+                            {step.overlays.length} overlays ·{" "}
+                            {seconds(clipDuration(step))}
+                            {step.motion.follow !== "None" &&
+                              ` · ${step.motion.follow} at ${seconds(phaseStart(step.motion, "On landing") + step.motion.delay)}`}
+                            {step.id === node.id &&
+                              step.overlays.map((overlay) => (
+                                <span
+                                  className="move-overlay-summary"
+                                  key={overlay.id}
+                                >
+                                  {overlay.square === "start"
+                                    ? "Starting square"
+                                    : overlay.square === "board"
+                                      ? "Whole board"
+                                      : overlay.square}
+                                  {" · "}
+                                  {overlay.phase} ·{" "}
+                                  {seconds(
+                                    phaseStart(step.motion, overlay.phase) +
+                                      overlay.offset,
+                                  )}
+                                </span>
+                              ))}
+                          </small>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="variation-list">
+                  {project.nodes.filter((item) => item.parent === node.id)
+                    .length > 1 && (
+                    <>
+                      <h3>Variations from this position</h3>
+                      <div className="button-row">
+                        {project.nodes
+                          .filter((item) => item.parent === node.id)
+                          .map((child) => (
+                            <button
+                              key={child.id}
+                              aria-pressed={line.includes(child)}
+                              onClick={() => select(child.id)}
+                            >
+                              {child.san}
+                            </button>
+                          ))}
+                      </div>
+                    </>
+                  )}
+                  {node.parent &&
+                    project.nodes.filter((item) => item.parent === node.parent)
+                      .length > 1 && (
+                      <>
+                        <h3>Alternative moves</h3>
+                        <div className="button-row">
+                          {project.nodes
+                            .filter((item) => item.parent === node.parent)
+                            .map((child) => (
+                              <button
+                                key={child.id}
+                                aria-pressed={node.id === child.id}
+                                onClick={() => select(child.id)}
+                              >
+                                {child.san}
+                              </button>
+                            ))}
+                        </div>
+                      </>
+                    )}
+                </div>
+                <button onClick={() => setTab("layer")}>
+                  Edit marks & effects for this step
+                </button>
+              </section>
+              <section className="card">
+                <h2>Puzzle cues</h2>
+                <div className="button-row">
+                  <button
+                    aria-pressed={puzzleMode}
+                    onClick={() => {
+                      setPuzzleMode(!puzzleMode);
+                      if (!puzzleMode) {
+                        select(project.root);
+                        setStatus(
+                          "Puzzle ready. Give your viewer time to guess.",
+                        );
+                      }
+                    }}
+                  >
+                    Show puzzle
+                  </button>
+                  <button
+                    aria-pressed={hint}
+                    disabled={!total}
+                    onClick={() => {
+                      select(project.root);
+                      setHint(!hint);
+                    }}
+                  >
+                    Reveal hint
+                  </button>
+                  <button
+                    disabled={!total}
+                    onClick={() => {
+                      setPuzzleMode(false);
+                      play();
+                    }}
+                  >
+                    Reveal solution
+                  </button>
+                </div>
+              </section>
+            </>
+          ) : (
+            <Inspector
+              project={project}
+              node={node}
+              edit={edit}
+              editNode={editNode}
+              seek={seekMove}
+              tool={tool}
+              setTool={setTool}
+              report={setError}
+              copyMarks={() => {
+                clipboard.current = structuredClone(node.marks);
+                setStatus("Copied marks from this step.");
+              }}
+              pasteMarks={() => {
+                if (!clipboard.current.length)
+                  return setStatus("Copy marks from a step first.");
+                editNode((step) =>
+                  step.marks.push(
+                    ...clipboard.current
+                      .slice(0, 100 - step.marks.length)
+                      .map((mark) => ({
+                        ...mark,
+                        id: newId(),
+                        phase: step.move ? mark.phase : "Position",
+                      })),
+                  ),
+                );
+              }}
+            />
+          )}
+        </aside>
+      </main>
+      {dialog === "import" && (
+        <Dialog title="Paste FEN or PGN" close={() => setDialog(null)}>
+          <label>
+            Position or game text
+            <textarea
+              autoFocus
+              rows={7}
+              value={sourceText}
+              onChange={(e) => setSourceText(e.target.value)}
+            />
+          </label>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <div className="button-row">
+            <button
+              className="primary"
+              disabled={!sourceText.trim()}
+              onClick={() => {
+                try {
+                  const value = sourceText.trim();
+                  if (value.length > 500_000)
+                    throw Error("Paste a game under 500 KB.");
+                  const next = /^[prnbqk1-8]+(?:\/[prnbqk1-8]+){7}\s/i.test(
+                    value,
+                  )
+                    ? newProject(value, "Custom position")
+                    : newFromPgn(value);
+                  reset(
+                    next,
+                    "Position loaded. Select a piece or choose a move in the list.",
+                  );
+                } catch (cause) {
+                  setError((cause as Error).message);
+                }
+              }}
+            >
+              Load position or game
+            </button>
+            <button
+              onClick={() => {
+                setError("");
+                setDialog("position");
+              }}
+            >
+              Open position editor
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {dialog === "position" && (
+        <PositionEditor
+          fen={node.fen}
+          close={() => setDialog(null)}
+          apply={(fen) =>
+            reset(newProject(fen, "Custom position"), "Custom position loaded.")
+          }
+        />
+      )}
+      {dialog === "appearance" && (
+        <Dialog title="Board appearance" close={() => setDialog(null)}>
+          <div className="button-row">
+            {Object.entries(palettes).map(([name, [light, dark]]) => (
+              <button
+                key={name}
+                aria-pressed={
+                  project.style.light === light && project.style.dark === dark
+                }
+                onClick={() =>
+                  edit((draft) => Object.assign(draft.style, { light, dark }))
+                }
+              >
+                {name}
+              </button>
+            ))}
+            <button
+              onClick={() =>
+                edit((draft) => {
+                  draft.style = { ...defaultStyle };
+                })
+              }
+            >
+              Reset appearance
+            </button>
+          </div>
+          <div className="fields">
+            <label>
+              Light squares
+              <input
+                type="color"
+                value={project.style.light}
+                onChange={(e) => style("light", e.target.value)}
+              />
+            </label>
+            <label>
+              Dark squares
+              <input
+                type="color"
+                value={project.style.dark}
+                onChange={(e) => style("dark", e.target.value)}
+              />
+            </label>
+            <label>
+              Piece set
+              <select
+                value={project.style.pieceSet}
+                onChange={(e) =>
+                  style("pieceSet", e.target.value as Style["pieceSet"])
+                }
+              >
+                <option>Cburnett</option>
+                <option>Merida</option>
+                <option
+                  value="Custom"
+                  disabled={!Object.keys(project.customPieces).length}
+                >
+                  Local piece pack
+                </option>
+              </select>
+            </label>
+            <label>
+              Orientation
+              <select
+                value={project.style.orientation}
+                onChange={(e) =>
+                  style("orientation", e.target.value as Style["orientation"])
+                }
+              >
+                <option value="white">White at bottom</option>
+                <option value="black">Black at bottom</option>
+              </select>
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={project.style.coordinates}
+                onChange={(e) => style("coordinates", e.target.checked)}
+              />{" "}
+              Coordinates
+            </label>
+          </div>
+          <label className="file-control">
+            Import local piece pack
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              onChange={async (event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = "";
+                if (!files.length) return;
+                try {
+                  const entries = await Promise.all(
+                    files.map(async (file) => {
+                      const match =
+                        /^([wb])([kqrbnp])\.(?:png|jpe?g|webp|gif)$/i.exec(
+                          file.name,
+                        );
+                      if (!match)
+                        throw Error(
+                          "Name each piece by color and type, such as wN.png or bK.png.",
+                        );
+                      return [
+                        match[1].toLowerCase() + match[2].toUpperCase(),
+                        await readAsset(file),
+                      ] as const;
+                    }),
+                  );
+                  if (
+                    new Set(entries.map(([key]) => key)).size !== 12 ||
+                    entries.length !== 12
+                  )
+                    throw Error(
+                      "Choose one image for each of the twelve piece and color combinations.",
+                    );
+                  edit((draft) => {
+                    const old = new Set(Object.values(draft.customPieces));
+                    const used = new Set(
+                      draft.nodes.flatMap((step) =>
+                        step.overlays.map((item) => item.asset),
+                      ),
+                    );
+                    const keep = draft.assets.filter(
+                      (asset) => !old.has(asset.id) || used.has(asset.id),
+                    );
+                    if (
+                      keep.length + entries.length > 30 ||
+                      keep
+                        .concat(entries.map(([, asset]) => asset))
+                        .reduce((size, asset) => size + asset.data.length, 0) >
+                        20_000_000
+                    )
+                      throw Error(
+                        "The piece pack would exceed this project’s media limit.",
+                      );
+                    draft.customPieces = Object.fromEntries(
+                      entries.map(([key, asset]) => [key, asset.id]),
+                    );
+                    draft.assets = [
+                      ...keep,
+                      ...entries.map(([, asset]) => asset),
+                    ];
+                    draft.style.pieceSet = "Custom";
+                  });
+                } catch (cause) {
+                  setError((cause as Error).message);
+                }
+              }}
+            />
+          </label>
+          <p className="muted small">
+            Choose twelve local images you have permission to use. Name them wK,
+            wQ, wR, wB, wN, wP and the six corresponding b-prefixed files.
+          </p>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+        </Dialog>
+      )}
+      {picker && (
+        <Dialog title="Choose promotion piece" close={() => setPicker(null)}>
+          <div className="button-row">
+            {(
+              [
+                ["q", "Queen"],
+                ["r", "Rook"],
+                ["b", "Bishop"],
+                ["n", "Knight"],
+              ] as const
+            ).map(([promotion, label]) => (
+              <button
+                key={promotion}
+                onClick={() => playMove({ ...picker, promotion })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,281 @@
+import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { _electron, chromium, expect } from "@playwright/test";
+
+const source = path.dirname(fileURLToPath(import.meta.url));
+const evidence = path.resolve(
+  process.env.OBS_BOARD_EVIDENCE ?? "test-results/obs-board",
+);
+await mkdir(evidence, { recursive: true });
+const electron = process.env.OBS_BOARD_TEST_ELECTRON === "1";
+const standalone = path.join(source, "obs-chess-board.html");
+const temporary = electron
+  ? await mkdtemp(path.join(os.tmpdir(), "obs-board-test-"))
+  : null;
+const shell = temporary && path.join(temporary, "main.cjs");
+const nativeDownload = temporary && path.join(temporary, "download");
+if (shell)
+  await writeFile(
+    shell,
+    `const {app,BrowserWindow,session}=require("electron");
+  const fs=require("node:fs");
+  const destination=${JSON.stringify(nativeDownload)};
+  app.setPath("userData", ${JSON.stringify(temporary)});
+  app.whenReady().then(()=> {
+    session.defaultSession.on("will-download", (_event, item) => {
+      item.setSavePath(destination);
+      item.once("done", (_event, state) => fs.writeFileSync(destination + ".state", state));
+    });
+    const window=new BrowserWindow({width:1366,height:840});
+    void window.loadFile(${JSON.stringify(standalone)});
+  });`,
+  );
+const desktop = shell
+  ? await _electron.launch({
+      args: [
+        shell,
+        ...(process.platform === "linux" ? ["--no-sandbox"] : []),
+        ...(process.platform === "linux" && !process.env.DISPLAY
+          ? ["--ozone-platform=headless"]
+          : []),
+      ],
+    })
+  : null;
+const browser = desktop
+  ? null
+  : await chromium.launch({
+      ...(process.env.CHROMIUM_PATH
+        ? { executablePath: process.env.CHROMIUM_PATH }
+        : {}),
+      args: ["--no-sandbox"],
+    });
+const context =
+  desktop?.context() ??
+  (await browser.newContext({
+    offline: true,
+    viewport: { width: 1366, height: 768 },
+    acceptDownloads: true,
+  }));
+const network = [],
+  errors = [];
+context.on("request", (request) => {
+  if (/^https?:/.test(request.url())) network.push(request.url());
+});
+context.on("page", (page) =>
+  page.on("pageerror", (error) => errors.push(error.message)),
+);
+const page = desktop ? await desktop.firstWindow() : await context.newPage();
+await context.setOffline(true);
+await page.setViewportSize({ width: 1366, height: 768 });
+page.on("dialog", (dialog) => dialog.accept());
+const button = (name) => page.getByRole("button", { name, exact: true });
+const board = page.locator(".board");
+const moves = page.locator(".move-list");
+const tile = (square) =>
+  page.getByRole("button", { name: "Square " + square, exact: true });
+const boardFen = /4q1k1\/5p1p\/8\/7N/;
+async function position(fen) {
+  await button("Paste FEN or PGN").click();
+  await page.getByLabel("Position or game text").fill(fen);
+  await button("Load position or game").click();
+}
+async function download(name, filename) {
+  const destination = path.join(evidence, filename);
+  if (nativeDownload) {
+    await rm(nativeDownload, { force: true });
+    await rm(nativeDownload + ".state", { force: true });
+    await button(name).click();
+    await expect
+      .poll(() => readFile(nativeDownload + ".state", "utf8").catch(() => ""))
+      .toBe("completed");
+    await writeFile(destination, await readFile(nativeDownload));
+  } else {
+    const event = page.waitForEvent("download");
+    await button(name).click();
+    await (await event).saveAs(destination);
+  }
+  return destination;
+}
+async function capture() {
+  const opened = desktop
+    ? desktop.waitForEvent("window")
+    : page.waitForEvent("popup");
+  await button("Open capture view").click();
+  const popup = await opened;
+  await expect(popup).toHaveTitle("OBS Chess Board — Capture");
+  await expect(popup.locator(".board")).toBeVisible();
+  return popup;
+}
+try {
+  if (!desktop) await page.goto(pathToFileURL(standalone).href);
+  await expect(
+    page.getByRole("heading", { name: "The knight fork", exact: true }),
+  ).toBeVisible();
+  await expect(board).toHaveAttribute("data-fen", boardFen);
+  const size = await board.boundingBox();
+  assert(size && size.width >= 450 && size.height === size.width);
+  await page.screenshot({ path: path.join(evidence, "editor.png") });
+
+  const popup = await capture();
+  await expect(popup.getByRole("button")).toHaveCount(0);
+  await expect(popup.locator(".board")).toHaveAttribute("data-fen", boardFen);
+  await popup.screenshot({ path: path.join(evidence, "capture-start.png") });
+  await button("Reveal hint").click();
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  await popup.screenshot({ path: path.join(evidence, "capture-hint.png") });
+  await page.keyboard.press("ArrowRight");
+  await expect(board).toHaveAttribute("data-fen", /5p1p\/5N2/);
+  await expect(popup.locator(".board")).toHaveAttribute(
+    "data-fen",
+    /5p1p\/5N2/,
+  );
+  await button("Flip board").click();
+  await expect(tile("h1")).toBeVisible();
+  assert.equal(
+    await page
+      .locator(".board-grid button")
+      .first()
+      .getAttribute("data-square"),
+    "h1",
+  );
+  const popupFirst = popup.locator(".board-grid > div").first();
+  await expect(popupFirst.locator(".rank")).toHaveText("1");
+  await button("Flip board").click();
+  await expect(popupFirst.locator(".rank")).toHaveText("8");
+  await popup.screenshot({ path: path.join(evidence, "capture-landing.png") });
+
+  await button("Marks & effects").click();
+  await page.getByLabel("Main motion").selectOption("Zoom");
+  await expect(board.locator(".moving-piece")).toHaveCount(1);
+  await expect(popup.locator(".moving-piece")).toHaveCount(1);
+  await page.getByLabel("Main motion").selectOption("Flip");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Fine-tune timing and motion" })
+    .click();
+  await page.getByLabel("Travel duration (ms)").fill("2000");
+  await button("Play this move").click();
+  await expect(popup.locator(".moving-piece")).toHaveCount(1);
+  const stage = popup.locator(".capture-stage");
+  await expect(stage).toHaveAttribute("data-playing", "true");
+  await button("Pause").evaluate((control) => control.click());
+  await expect(stage).toHaveAttribute("data-playing", "false");
+  const pausedAt = await stage.getAttribute("data-time-ms");
+  await popup.waitForTimeout(200);
+  assert.equal(await stage.getAttribute("data-time-ms"), pausedAt);
+  await button("Stop").click();
+
+  await page
+    .getByLabel("Add overlay image")
+    .setInputFiles(path.join(source, "fork.gif"));
+  const newOverlay = page.locator(".layer-list details").filter({
+    has: page.locator("summary").filter({ hasText: /^fork\.gif/i }),
+  });
+  await newOverlay.locator("summary").click();
+  await newOverlay.getByLabel("Overlay duration (ms)").fill("620");
+  await newOverlay.getByLabel("Loop GIF").uncheck();
+  await page.getByLabel("Seek selected move").fill("220");
+  await expect(popup.locator(".media-overlay")).toHaveCount(2);
+  const overlay = popup.locator(".media-overlay img").first();
+  await expect(overlay).toHaveAttribute("src", /^data:image\/png/);
+  const frameHash = async () =>
+    createHash("sha256")
+      .update((await overlay.getAttribute("src")) ?? "")
+      .digest("hex");
+  const laterGif = await frameHash();
+  await page.getByLabel("Seek selected move").fill("90");
+  await expect.poll(frameHash).not.toBe(laterGif);
+  await page.getByLabel("Seek selected move").fill("220");
+  await expect.poll(frameHash).toBe(laterGif);
+  await popup.screenshot({ path: path.join(evidence, "capture-overlay.png") });
+  await button("Stop").click();
+
+  await board.scrollIntoViewIfNeeded();
+  const from = await tile("f6").boundingBox(),
+    to = await tile("e8").boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
+  await page.mouse.up({ button: "right" });
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  await button("Undo").click();
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(0);
+  await button("Redo").click();
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+
+  const saveAs = await download("Save project", "roundtrip.obsboard.json");
+  const savedProject = JSON.parse(await readFile(saveAs, "utf8"));
+  assert.equal(savedProject.nodes[1].overlays.length, 2);
+
+  await position("4q1k1/5p1p/8/7N/8/8/5PPP/6K1 w - - 0 1");
+  await button("Moves & puzzle").click();
+  await tile("h5").click();
+  await tile("f6").click();
+  await expect(moves.getByText("Nf6+", { exact: true })).toBeVisible();
+  await button("First position").click();
+  await tile("h5").click();
+  await tile("g7").click();
+  await expect(moves.getByText("Ng7", { exact: true })).toBeVisible();
+  await button("First position").click();
+  await button("Nf6+").click();
+  await expect(moves.getByText("Nf6+", { exact: true })).toBeVisible();
+  const pgnPath = await download("Export PGN", "position.pgn");
+  assert.match(await readFile(pgnPath, "utf8"), /\[FEN "4q1k1/);
+
+  await page.getByLabel("Open board project file").setInputFiles(saveAs);
+  await expect(
+    page.getByRole("heading", { name: "The knight fork", exact: true }),
+  ).toBeVisible();
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  const timeline = await page.evaluate(() =>
+    window.obsChessBoard.getTimeline(),
+  );
+  assert.equal(timeline.moves.length, 3);
+  await page.evaluate(() => window.obsChessBoard.renderAt(280));
+  await expect(popup.locator(".media-overlay")).toHaveCount(2);
+  await popup.close();
+  await expect(button("Open capture view")).toBeVisible();
+  const reopened = await capture();
+  await expect(reopened.locator(".media-overlay")).toHaveCount(2);
+  await button("Board only").click();
+  await expect(
+    page.getByRole("heading", { name: "OBS Chess Board" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("heading", { name: "OBS Chess Board" }),
+  ).toBeVisible();
+  await position("4k3/8/8/8/8/8/8/4K2R w K - 0 1");
+  await tile("e1").click();
+  await tile("g1").click();
+  await expect(board).toHaveAttribute("data-fen", /5RK1 b/);
+  await expect(reopened.locator(".board")).toHaveAttribute(
+    "data-fen",
+    /5RK1 b/,
+  );
+
+  await position("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1");
+  await tile("e5").click();
+  await tile("d6").click();
+  await expect(board).toHaveAttribute("data-fen", /3P4\/8\/8/);
+
+  await position("4k3/P7/8/8/8/8/8/4K3 w - - 0 1");
+  await tile("a7").click();
+  await tile("a8").click();
+  await button("Knight").click();
+  await expect(board).toHaveAttribute("data-fen", /^N3k3\/8/);
+
+  assert.deepEqual(network, []);
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, laptop layout.",
+  );
+} finally {
+  await desktop?.close();
+  await browser?.close();
+  if (temporary) await rm(temporary, { recursive: true, force: true });
+}

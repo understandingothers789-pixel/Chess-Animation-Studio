@@ -1,0 +1,47 @@
+# OBS Chess Board
+
+Save [obs-chess-board.html](obs-chess-board.html) to your computer and double-click it in Chrome or Edge. From GitHub’s file view, use **Download raw file**. The single HTML file includes the chess rules, artwork and example. You can open it offline.
+
+## Make a short
+
+1. The editable knight fork opens on startup. Try **Reveal hint**, then **Reveal solution**. For your own puzzle, choose **Paste FEN or PGN**, paste a position and play the solution on the board. You can also open **Position editor** to place pieces yourself.
+2. Click a move and open **Marks & effects**. Right-drag between squares to draw an arrow or right-click a square to fill it. Select **Circle** to mark a square with a ring. Expand a mark or overlay to adjust its placement and timing. For a meme before the move, add a GIF and keep **Starting square** and **Before move**.
+3. Choose a motion and an optional follow-up. Use **Play this move** or drag the move’s timeline to inspect a frame. **Fine-tune timing and motion** includes the before and after holds for leaving room to narrate.
+4. Click **Open capture view**, then step or play from the editor. The capture window follows the editor, including appearance, hints, playback and pauses. If the browser blocks the popup, use **Board only** in a regular browser window and press Esc to return to editing.
+5. **Save project** stores all authored variations and visuals, including the local media. To revisit a branch, select its parent position and choose the continuation under **Variations**.
+
+The left and right arrow keys step through the active line. Space plays or pauses. Ctrl+Z undoes edits and Ctrl+Shift+Z redoes them. The board accepts clicks and drags for moves. The appearance menu includes green and cream, gray and white, and other palettes, plus the bundled Cburnett and Merida piece sets. To use Neo artwork you have permission to use, select twelve local PNG, JPEG, WebP or GIF images in **Import local piece pack**. Name them `wK`, `wQ`, `wR`, `wB`, `wN`, `wP` and their `b` counterparts, with image extensions.
+
+## Record with the V5.67 OBS scene
+
+1. In OBS, duplicate **01 | Shorts - Board + Facecam** and keep its **1080 × 1920** portrait canvas.
+2. Open the board’s capture window. In the duplicate scene, add a **Window Capture** source and select **OBS Chess Board — Capture**. Resize the browser window toward a square, then crop away browser borders and any black margins. Reset or recalibrate the previous website source’s crop and zoom for this window.
+3. In **Edit Transform**, fit the cropped board to **752 × 752** at **X 164, Y 334**. Keep the facecam at **752 × 423**, **X 164, Y 1209**, and keep the existing mic and camera sources.
+4. Start recording in OBS. Step through the puzzle in the editor or click **Play sequence**. If you close the capture window, choose **Open capture view** again to reconnect it.
+
+| Source | X | Y | Width | Height |
+| --- | ---: | ---: | ---: | ---: |
+| Board | 164 | 334 | 752 | 752 |
+| Facecam | 164 | 1209 | 752 | 423 |
+
+## Transfer chess data to Chess Animation Studio
+
+**Copy FEN** takes the selected position. **Export PGN** saves the active line and includes setup tags for custom starting positions. PGN import reads the main line. Use the saved `.obsboard.json` project for alternate lines, marks, motion, overlays and custom artwork. Chess Animation Studio can use the FEN and PGN through its existing import workflow. A future Studio frame adapter can use the following browser API.
+
+- `window.obsChessBoard.getTimeline()` returns the active line’s duration in milliseconds and the `id`, `san`, `start` and `end` of each move.
+- `window.obsChessBoard.renderAt(ms)` pauses at a clamped time in the active line. Allow the browser to paint the next frame before taking a screenshot. When seeking into an image overlay for the first time, allow its image to load and the GIF frames to decode. The capture popup receives the same seek.
+- GIF frame seeking uses the browser’s `ImageDecoder` for up to 150 frames. Other GIFs use native browser playback. With that fallback, exact seeking, pause, and disabling the embedded loop depend on the browser. Local images are limited to 4 MiB each and projects to 20 million characters of embedded image data.
+
+## Build and verify
+
+Run from the repository root.
+
+```sh
+npm ci
+node obs-board/build.mjs
+npx tsc -p obs-board/tsconfig.json
+npx playwright install chromium
+node obs-board/smoke.mjs
+```
+
+The smoke test opens the generated file via `file://` with networking disabled. It also runs with `OBS_BOARD_TEST_ELECTRON=1` on a graphical desktop using the repository’s Electron Chromium. The HTML includes the artwork and dependency notices.

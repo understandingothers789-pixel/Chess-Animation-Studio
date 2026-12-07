@@ -6,8 +6,10 @@ import React, {
   type PointerEvent,
 } from "react";
 import { Chess } from "chess.js";
+import { FollowEffect } from "./FollowEffect";
 import {
   defaultStyle,
+  isAccentEffect,
   phaseStart,
   phases,
   type Mark,
@@ -378,23 +380,52 @@ export function Board({
               movingPiece = true;
             }
           }
+          const source = pieceUrl(piece.color + piece.type.toUpperCase());
+          const ghostTarget =
+            motion?.preset === "Ghost trail" &&
+            movingPiece &&
+            moving?.from === piece.square
+              ? positionOf(moving.to)
+              : null;
           return (
-            <div
-              key={piece.square}
-              className={`piece ${movingPiece ? "moving-piece" : ""}`}
-              data-piece={piece.square}
-              style={{
-                left: `${(x + shiftX) * 12.5}%`,
-                top: `${(y + shiftY) * 12.5}%`,
-                transform: `rotate(${rotation}deg) scale(${scale})`,
-              }}
-            >
-              <img
-                src={pieceUrl(piece.color + piece.type.toUpperCase())}
-                alt=""
-                draggable={false}
-              />
-            </div>
+            <React.Fragment key={piece.square}>
+              {ghostTarget &&
+                motion &&
+                [3, 2, 1].map((gap) => {
+                  const age = raw - gap * 0.085;
+                  if (age <= 0) return null;
+                  const at = ease(age, motion.easing);
+                  return (
+                    <div
+                      key={gap}
+                      className="piece ghost-piece"
+                      aria-hidden="true"
+                      style={{
+                        left: `${(x + (ghostTarget[0] - x) * at) * 12.5}%`,
+                        top: `${(y + (ghostTarget[1] - y) * at - Math.sin(age * Math.PI) * motion.lift) * 12.5}%`,
+                        opacity:
+                          (0.58 - gap * 0.13) *
+                          motion.strength *
+                          Math.min(1, age * 15, (1 - raw) * 9),
+                        transform: `rotate(${motion.rotation * at}deg) scale(${1 - gap * 0.048})`,
+                      }}
+                    >
+                      <img src={source} alt="" draggable={false} />
+                    </div>
+                  );
+                })}
+              <div
+                className={`piece ${movingPiece ? "moving-piece" : ""}`}
+                data-piece={piece.square}
+                style={{
+                  left: `${(x + shiftX) * 12.5}%`,
+                  top: `${(y + shiftY) * 12.5}%`,
+                  transform: `rotate(${rotation}deg) scale(${scale})`,
+                }}
+              >
+                <img src={source} alt="" draggable={false} />
+              </div>
+            </React.Fragment>
           );
         })}
         <Marks marks={marks} black={black} kind="lines" />
@@ -403,6 +434,18 @@ export function Board({
           moving &&
           (() => {
             const [x, y] = positionOf(moving.to);
+            if (isAccentEffect(motion.follow))
+              return (
+                <FollowEffect
+                  name={motion.follow}
+                  x={x + 0.5}
+                  y={y + 0.5}
+                  phase={followAt}
+                  strength={motion.strength}
+                  color={motion.accentColor}
+                  spread={motion.accentSpread}
+                />
+              );
             return (
               <div
                 className={`follow ${motion.follow === "Target ring" ? "ring" : motion.follow.toLowerCase()}`}
@@ -422,7 +465,11 @@ export function Board({
           const asset = project.assets.find((a) => a.id === overlay.asset);
           if (!asset) return null;
           const square =
-            overlay.square === "start" ? moving?.from : overlay.square;
+            overlay.square === "start"
+              ? moving?.from
+              : overlay.square === "end"
+                ? moving?.to
+                : overlay.square;
           const full = !square || square === "board";
           const [x, y] = full ? [0, 0] : positionOf(square as Square);
           const opacity = overlay.fade

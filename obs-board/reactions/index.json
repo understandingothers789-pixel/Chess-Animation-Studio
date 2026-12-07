@@ -1,0 +1,74 @@
+[
+  {
+    "id": "queen-drop",
+    "name": "Oh no, my queen",
+    "caption": ["OH NO", "MY QUEEN"],
+    "color": "#ff9f76",
+    "phase": "Before move",
+    "square": "start",
+    "description": "A falling crown for a queen blunder or sacrifice setup."
+  },
+  {
+    "id": "brilliant",
+    "name": "Brilliant !!",
+    "caption": ["BRILLIANT"],
+    "color": "#67ebdc",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A teal double exclamation for a tactical payoff."
+  },
+  {
+    "id": "en-passant",
+    "name": "Holy hell",
+    "caption": ["HOLY HELL"],
+    "color": "#c0a6ff",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A passing pawn for an en passant reveal."
+  },
+  {
+    "id": "blunder",
+    "name": "Facepalm",
+    "caption": ["BLUNDER"],
+    "color": "#ffb560",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A facepalm for an obvious miss."
+  },
+  {
+    "id": "thinking",
+    "name": "Find the move",
+    "caption": ["FIND THE", "MOVE"],
+    "color": "#8aafff",
+    "phase": "Before move",
+    "square": "start",
+    "description": "A thinking prompt before revealing the solution."
+  },
+  {
+    "id": "gg",
+    "name": "Good game",
+    "caption": ["GOOD GAME"],
+    "color": "#b8ed74",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A celebratory GG for a clean finish."
+  },
+  {
+    "id": "mate",
+    "name": "Checkmate",
+    "caption": ["CHECKMATE"],
+    "color": "#eea0fc",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A tipping king for the final move."
+  },
+  {
+    "id": "flag",
+    "name": "Flagged",
+    "caption": ["FLAGGED"],
+    "color": "#ff808e",
+    "phase": "On landing",
+    "square": "end",
+    "description": "A waving flag for a time scramble."
+  }
+]

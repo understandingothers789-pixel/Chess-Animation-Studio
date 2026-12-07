@@ -1,6 +1,11 @@
 import React from "react";
+import { ReactionPicker, type Reaction } from "./ReactionPicker";
 import {
+  accentEffects,
+  addOverlay,
   clipDuration,
+  isAccentEffect,
+  overlayPlacementLabel,
   followNames,
   newMotion,
   phases,
@@ -56,6 +61,8 @@ export function Inspector({
       follow: motion.follow,
       delay: motion.delay,
       followDuration: motion.followDuration,
+      accentColor: motion.accentColor,
+      accentSpread: motion.accentSpread,
     };
     if (preset === "Capture pulse" && next.follow === "None")
       next.follow = "Pulse";
@@ -63,6 +70,63 @@ export function Inspector({
       draft.motion = next;
     });
     return next;
+  }
+  const accent = isAccentEffect(motion.follow)
+    ? accentEffects[motion.follow]
+    : undefined;
+  function previewFollow(next: Motion) {
+    const point =
+      next.follow === "Impact streaks" || next.follow === "Capture sparks"
+        ? 0.16
+        : 0.38;
+    if (next.follow !== "None")
+      seek(
+        next.before +
+          next.travel +
+          next.delay +
+          Math.round(next.followDuration * point),
+      );
+  }
+  function selectFollow(follow: Motion["follow"]) {
+    const next = {
+      ...motion,
+      follow,
+      followDuration: isAccentEffect(follow)
+        ? accentEffects[follow].duration
+        : motion.followDuration,
+    };
+    editNode((draft) => {
+      draft.motion = next;
+    });
+    previewFollow(next);
+  }
+  function addReaction(reaction: Reaction) {
+    let preview: number | undefined;
+    const duration = 700;
+    editNode((step, draft) => {
+      addOverlay(
+        step,
+        draft,
+        {
+          id: "obs-reaction:v1:" + reaction.id,
+          name: reaction.name + " GIF",
+          data: reaction.gif,
+        },
+        {
+          square: reaction.square,
+          phase: reaction.phase,
+          duration,
+          offset: 0,
+          fade: 65,
+          fit: "cover",
+          loop: false,
+        },
+      );
+      if (reaction.phase === "Before move")
+        step.motion.before = Math.max(step.motion.before, duration);
+      preview = phaseStart(step.motion, reaction.phase) + 230;
+    });
+    if (preview !== undefined) seek(preview);
   }
   const changeMark = (id: string, values: Partial<Mark>) =>
     editNode((draft) =>
@@ -100,7 +164,14 @@ export function Inspector({
   );
   return (
     <div className="inspector">
-      <section className="card">
+      {node.move && (
+        <nav className="inspector-jump" aria-label="Move editing">
+          <a href="#board-marks">Marks</a>
+          <a href="#move-animation">Animation</a>
+          <a href="#reaction-gifs">Reaction GIFs</a>
+        </nav>
+      )}
+      <section className="card" id="board-marks">
         <h2>Board marks</h2>
         <div className="button-row" role="group" aria-label="Board tools">
           {(
@@ -223,7 +294,7 @@ export function Inspector({
       </section>
       {node.move && (
         <>
-          <section className="card">
+          <section className="card" id="move-animation">
             <h2>Move animation</h2>
             <div className="fields">
               <label>
@@ -247,7 +318,7 @@ export function Inspector({
                 <select
                   value={motion.follow}
                   onChange={(e) =>
-                    change("follow", e.target.value as Motion["follow"])
+                    selectFollow(e.target.value as Motion["follow"])
                   }
                 >
                   {followNames.map((name) => (
@@ -280,10 +351,16 @@ export function Inspector({
                 </label>
               )}
             </div>
+            {accent && <p className="small muted">{accent.description}</p>}
             <div className="button-row">
               <button onClick={() => seek(motion.before + motion.travel / 2)}>
                 Preview motion frame
               </button>
+              {motion.follow !== "None" && (
+                <button onClick={() => previewFollow(motion)}>
+                  Preview follow-up
+                </button>
+              )}
               <button onClick={() => applyMotionPreset(motion.preset)}>
                 Reset motion
               </button>
@@ -350,10 +427,48 @@ export function Inspector({
                   10,
                 )}
               </div>
+              {accent && (
+                <div className="fields">
+                  <label>
+                    Follow-up color
+                    <input
+                      type="color"
+                      value={motion.accentColor ?? accent.color}
+                      onChange={(event) =>
+                        change("accentColor", event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    Follow-up spread
+                    <input
+                      type="range"
+                      min=".5"
+                      max="2"
+                      step=".05"
+                      value={motion.accentSpread ?? 1}
+                      onChange={(event) =>
+                        change("accentSpread", event.target.valueAsNumber)
+                      }
+                    />
+                  </label>
+                  <button
+                    onClick={() =>
+                      editNode((draft) => {
+                        delete draft.motion.accentColor;
+                        delete draft.motion.accentSpread;
+                      })
+                    }
+                  >
+                    Reset follow-up appearance
+                  </button>
+                </div>
+              )}
             </details>
           </section>
-          <section className="card">
+          <section className="card" id="reaction-gifs">
             <h2>GIF and image overlays</h2>
+            <ReactionPicker key={node.id} add={addReaction} />
             <label className="file-control">
               Add overlay image
               <input
@@ -366,21 +481,7 @@ export function Inspector({
                   try {
                     const asset = await readAsset(file);
                     editNode((step, draft) => {
-                      if (
-                        step.overlays.length >= 16 ||
-                        draft.assets.length >= 30 ||
-                        draft.assets.reduce(
-                          (length, item) => length + item.data.length,
-                          asset.data.length,
-                        ) > 20_000_000
-                      )
-                        throw Error(
-                          "This project has reached its overlay or media limit.",
-                        );
-                      draft.assets.push(asset);
-                      step.overlays.push({
-                        id: newId(),
-                        asset: asset.id,
+                      addOverlay(step, draft, asset, {
                         square: "start",
                         phase: "Before move",
                         offset: 0,
@@ -403,7 +504,7 @@ export function Inspector({
                     {project.assets.find((asset) => asset.id === overlay.asset)
                       ?.name ?? "Overlay"}
                     <small>
-                      {overlay.phase} · {overlay.square}
+                      {overlay.phase} · {overlayPlacementLabel(overlay.square)}
                     </small>
                   </summary>
                   <div className="fields">
@@ -418,6 +519,7 @@ export function Inspector({
                         }
                       >
                         <option value="start">Starting square</option>
+                        <option value="end">Landing square</option>
                         <option value="board">Whole board</option>
                         {SQUARES.map((sq) => (
                           <option key={sq}>{sq}</option>

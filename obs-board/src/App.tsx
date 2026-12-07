@@ -21,6 +21,7 @@ import {
   newMotion,
   newProject,
   openProject,
+  overlayPlacementLabel,
   palettes,
   pathTo,
   phaseStart,
@@ -415,11 +416,19 @@ function Editor() {
     });
   }
   function seekMove(local: number) {
-    if (!clip) return;
+    // Effects can change the clip length and seek to their first frame in one click.
+    const latestClip =
+      projectRef.current === project
+        ? clip
+        : timeline(pathTo(projectRef.current)).find(
+            (item) => item.node.id === node.id,
+          );
+    if (!latestClip) return;
+    const { start, end } = latestClip;
     setTransport({
-      from: clip.start,
-      to: clip.end,
-      at: Math.max(clip.start, Math.min(clip.end, clip.start + local)),
+      from: start,
+      to: end,
+      at: Math.max(start, Math.min(end, start + local)),
       epoch: null,
       run: transport?.run ?? ++run.current,
     });
@@ -918,11 +927,7 @@ function Editor() {
                                   className="move-overlay-summary"
                                   key={overlay.id}
                                 >
-                                  {overlay.square === "start"
-                                    ? "Starting square"
-                                    : overlay.square === "board"
-                                      ? "Whole board"
-                                      : overlay.square}
+                                  {overlayPlacementLabel(overlay.square)}
                                   {" · "}
                                   {overlay.phase} ·{" "}
                                   {seconds(

@@ -269,10 +269,108 @@ try {
   await button("Knight").click();
   await expect(board).toHaveAttribute("data-fen", /^N3k3\/8/);
 
+  await position('[Event "Reaction demo"]\n\n1. e4 e5 2. Nf3 *');
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  await page.getByRole("link", { name: "Reaction GIFs", exact: true }).click();
+  await page.getByText("Browse reaction GIFs", { exact: true }).click();
+  await expect(page.locator(".reaction-card")).toHaveCount(8);
+  await expect(button("Add Flagged GIF")).toBeInViewport();
+  await page
+    .getByRole("button", { name: "Add Oh no, my queen GIF", exact: true })
+    .click();
+  await expect(reopened.locator(".media-overlay")).toHaveCount(1);
+  assert.equal(
+    await reopened.locator(".media-overlay").evaluate((el) => el.style.left),
+    "50%",
+  );
+  assert.equal(
+    await reopened.locator(".media-overlay").evaluate((el) => el.style.top),
+    "75%",
+  );
+  await expect(reopened.locator(".media-overlay img")).toHaveAttribute(
+    "src",
+    /^data:image\/png/,
+  );
+  await page.screenshot({ path: path.join(evidence, "reaction-library.png") });
+  await reopened.screenshot({
+    path: path.join(evidence, "capture-reaction.png"),
+  });
+
+  await page.getByLabel("Main motion").selectOption("Ghost trail");
+  await expect(reopened.locator(".ghost-piece")).toHaveCount(3);
+  for (const effect of [
+    "Board ripple",
+    "Impact streaks",
+    "Target lock",
+    "Capture sparks",
+    "Spotlight",
+    "Confetti",
+  ]) {
+    await page.getByLabel("Follow-up effect").selectOption(effect);
+    const accent = reopened.locator(`[data-follow-effect="${effect}"]`);
+    await expect(accent).toBeVisible();
+    if (effect === "Board ripple") {
+      assert((await accent.locator("rect").count()) > 1);
+      await reopened.screenshot({
+        path: path.join(evidence, "capture-ripple.png"),
+      });
+    }
+  }
+  await page
+    .locator("summary")
+    .filter({ hasText: "Fine-tune timing and motion" })
+    .click();
+  await page.getByLabel("Follow-up color").fill("#65cdec");
+  await page.getByLabel("Follow-up spread").fill("1.6");
+  await page.getByRole("link", { name: "Reaction GIFs", exact: true }).click();
+  await button("Add Brilliant !! GIF").click();
+  await expect(reopened.locator(".media-overlay")).toHaveCount(1);
+  assert.equal(
+    await reopened.locator(".media-overlay").evaluate((el) => el.style.top),
+    "50%",
+  );
+  await page.getByLabel("Seek selected move").fill("1000");
+  await expect(reopened.locator(".media-overlay")).toHaveCount(0);
+
+  const reactionSave = await download(
+    "Save project",
+    "reactions.obsboard.json",
+  );
+  const reactionProject = JSON.parse(await readFile(reactionSave, "utf8"));
+  const authoredMove = reactionProject.nodes[1];
+  assert.equal(authoredMove.motion.before, 700);
+  assert.equal(authoredMove.motion.preset, "Ghost trail");
+  assert.equal(authoredMove.motion.follow, "Confetti");
+  assert.equal(authoredMove.motion.accentColor, "#65cdec");
+  assert.equal(authoredMove.motion.accentSpread, 1.6);
+  assert.deepEqual(
+    authoredMove.overlays.map(({ square, phase }) => [square, phase]),
+    [
+      ["start", "Before move"],
+      ["end", "On landing"],
+    ],
+  );
+  assert.equal(reactionProject.assets.length, 2);
+
+  await page.getByLabel("Open board project file").setInputFiles(reactionSave);
+  const landingMs =
+    authoredMove.motion.before + authoredMove.motion.travel + 160;
+  await page.evaluate((ms) => window.obsChessBoard.renderAt(ms), landingMs);
+  await expect(reopened.locator(".media-overlay")).toHaveCount(1);
+  const visualEffect = reopened.locator('[data-follow-effect="Confetti"]');
+  await expect(visualEffect).toBeVisible();
+  const savedFrame = await visualEffect.innerHTML();
+  await page.evaluate(() => window.obsChessBoard.renderAt(200));
+  await expect(visualEffect).toHaveCount(0);
+  await page.evaluate((ms) => window.obsChessBoard.renderAt(ms), landingMs);
+  await expect(visualEffect).toBeVisible();
+  assert.equal(await visualEffect.innerHTML(), savedFrame);
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, laptop layout.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, laptop layout.",
   );
 } finally {
   await desktop?.close();

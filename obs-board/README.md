@@ -12,6 +12,14 @@ Save [obs-chess-board.html](obs-chess-board.html) to your computer and double-cl
 
 The left and right arrow keys step through the active line. Space plays or pauses. Ctrl+Z undoes edits and Ctrl+Shift+Z redoes them. The board accepts clicks and drags for moves. The appearance menu includes green and cream, gray and white, and other palettes, plus the bundled Cburnett and Merida piece sets. To use Neo artwork you have permission to use, select twelve local PNG, JPEG, WebP or GIF images in **Import local piece pack**. Name them `wK`, `wQ`, `wR`, `wB`, `wN`, `wP` and their `b` counterparts, with image extensions.
 
+## Reaction GIFs and effects
+
+Choose a move, open **Marks & effects**, then click **Reaction GIFs → Browse reaction GIFs**. The eight built-in reactions include **Oh no, my queen**, **Brilliant !!**, **Holy hell**, **Facepalm**, **Find the move**, **Good game**, **Checkmate** and **Flagged**. Hover a tile for a quick look and click it to place and preview the GIF. The queen and puzzle prompts fill the starting square and lengthen short before-move holds to 0.7 seconds. The others start on landing. Expand the overlay to adjust placement, phase, delay, length and fade. Use **Add overlay image** for your own GIFs.
+
+**Ghost trail** is a main motion that leaves fading copies of the travelling piece. **Board ripple**, **Impact streaks**, **Target lock**, **Capture sparks**, **Spotlight** and **Confetti** are follow-ups that you can combine with any motion. Choose one to preview it on the board. Adjust color, spread, intensity, delay and duration under **Fine-tune timing and motion**.
+
+The reaction art is original. The queen and en passant ideas draw on public community examples, and the set includes general chess reactions. [Queen blunder reference](https://github.com/gvkunchev/BotezGambitDetector) · [En passant reference](https://github.com/Minimal-Alexi/Chess-Engine-API/issues/8)
+
 ## Record with the V5.67 OBS scene
 
 1. In OBS, duplicate **01 | Shorts - Board + Facecam** and keep its **1080 × 1920** portrait canvas.
@@ -44,4 +52,4 @@ npx playwright install chromium
 node obs-board/smoke.mjs
 ```
 
-The smoke test opens the generated file via `file://` with networking disabled. It also runs with `OBS_BOARD_TEST_ELECTRON=1` on a graphical desktop using the repository’s Electron Chromium. The HTML includes the artwork and dependency notices.
+The smoke test opens the generated file via `file://` with networking disabled. It also runs with `OBS_BOARD_TEST_ELECTRON=1` on a graphical desktop using the repository’s Electron Chromium. The HTML includes the artwork and dependency notices. To regenerate the original sticker art, run `python obs-board/reactions/generate.py` with Pillow and DejaVu Sans installed.

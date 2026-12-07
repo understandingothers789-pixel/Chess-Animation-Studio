@@ -21,6 +21,25 @@ for (const [name, folder] of [
 const sample =
   "data:image/gif;base64," +
   (await readFile(path.join(directory, "fork.gif"))).toString("base64");
+const reactionFolder = path.join(directory, "reactions");
+const reactionInfo = JSON.parse(
+  await readFile(path.join(reactionFolder, "index.json"), "utf8"),
+);
+const reactions = await Promise.all(
+  reactionInfo.map(async ({ caption, color, ...info }) => ({
+    ...info,
+    gif:
+      "data:image/gif;base64," +
+      (await readFile(path.join(reactionFolder, info.id + ".gif"))).toString(
+        "base64",
+      ),
+    poster:
+      "data:image/webp;base64," +
+      (await readFile(path.join(reactionFolder, info.id + ".webp"))).toString(
+        "base64",
+      ),
+  })),
+);
 const { outputFiles } = await build({
   entryPoints: [path.join(directory, "src/main.tsx")],
   bundle: true,
@@ -32,6 +51,7 @@ const { outputFiles } = await build({
   define: {
     BUILTIN_PIECES: JSON.stringify(artwork),
     EXAMPLE_GIF: JSON.stringify(sample),
+    BUILTIN_REACTIONS: JSON.stringify(reactions),
     "process.env.NODE_ENV": '"production"',
   },
   legalComments: "inline",

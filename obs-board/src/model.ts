@@ -35,7 +35,7 @@ const markSchema = z.object({
 const overlaySchema = z.object({
   id,
   asset: id,
-  square: z.union([square, z.literal("board"), z.literal("start")]),
+  square: z.union([square, z.enum(["board", "start", "end"])]),
   phase,
   offset: ms,
   duration: ms.min(50),
@@ -49,6 +49,7 @@ export const presetNames = [
   "Flip",
   "Zoom",
   "Capture pulse",
+  "Ghost trail",
 ] as const;
 const easingNames = [
   "Gentle deceleration",
@@ -56,7 +57,50 @@ const easingNames = [
   "Smooth",
   "Linear",
 ] as const;
-export const followNames = ["None", "Pulse", "Target ring", "Flash"] as const;
+export const accentEffects = {
+  "Board ripple": {
+    color: "#58dccb",
+    duration: 720,
+    description: "A teal wave that lights squares outward from the landing.",
+  },
+  "Impact streaks": {
+    color: "#ffd07a",
+    duration: 430,
+    description: "Quick gold lines burst from the landing square.",
+  },
+  "Target lock": {
+    color: "#65e5e5",
+    duration: 670,
+    description: "A reticle closes around the destination square.",
+  },
+  "Capture sparks": {
+    color: "#ffb55e",
+    duration: 650,
+    description: "Glowing sparks scatter from the landing.",
+  },
+  Spotlight: {
+    color: "#fff1bc",
+    duration: 900,
+    description: "Soft light picks out the piece as surrounding squares dim.",
+  },
+  Confetti: {
+    color: "#9cf5c4",
+    duration: 850,
+    description: "A colorful burst for a win or clever finish.",
+  },
+} as const;
+export type AccentName = keyof typeof accentEffects;
+export const followNames = [
+  "None",
+  "Pulse",
+  "Target ring",
+  "Flash",
+  ...(Object.keys(accentEffects) as AccentName[]),
+] as const;
+
+export function isAccentEffect(name: string): name is AccentName {
+  return Object.hasOwn(accentEffects, name);
+}
 const motionSchema = z.object({
   preset: z.enum(presetNames),
   before: ms,
@@ -72,6 +116,8 @@ const motionSchema = z.object({
   follow: z.enum(followNames),
   delay: ms,
   followDuration: ms.min(50),
+  accentColor: color.optional(),
+  accentSpread: z.number().min(0.5).max(2).optional(),
 });
 export const styleSchema = z.object({
   light: color,
@@ -180,6 +226,13 @@ export function newMotion(preset: Motion["preset"] = "Slide"): Motion {
     });
   if (preset === "Zoom")
     Object.assign(motion, { travel: 620, peakScale: 1.13 });
+  if (preset === "Ghost trail")
+    Object.assign(motion, {
+      travel: 600,
+      easing: "Ease out",
+      lift: 0.11,
+      peakScale: 1.09,
+    });
   if (preset === "Capture pulse") motion.follow = "Pulse";
   return motion;
 }
@@ -430,6 +483,36 @@ export async function readAsset(file: File): Promise<Asset> {
     name: file.name.slice(0, 180),
     data,
   });
+}
+
+export function overlayPlacementLabel(square: Overlay["square"]) {
+  if (square === "start") return "Starting square";
+  if (square === "end") return "Landing square";
+  if (square === "board") return "Whole board";
+  return square;
+}
+
+export function addOverlay(
+  step: Node,
+  project: Project,
+  asset: Asset,
+  options: Omit<Overlay, "id" | "asset">,
+) {
+  const present = project.assets.find((item) => item.id === asset.id);
+  if (present && present.data !== asset.data)
+    throw Error("An existing image already has this asset ID.");
+  if (
+    step.overlays.length >= 16 ||
+    (!present &&
+      (project.assets.length >= 30 ||
+        project.assets.reduce(
+          (size, item) => size + item.data.length,
+          asset.data.length,
+        ) > 20_000_000))
+  )
+    throw Error("This project has reached its overlay or media limit.");
+  if (!present) project.assets.push(asset);
+  step.overlays.push({ id: newId(), asset: asset.id, ...options });
 }
 
 export function makeMark(kind: Mark["kind"], from: Square, to = from): Mark {

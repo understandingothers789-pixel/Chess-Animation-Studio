@@ -60,7 +60,9 @@ try {
     };
   });
   await page.goto(origin);
-  await page.waitForFunction(() => !!(window as any).__workflow);
+  await page.waitForFunction(() => !!(window as any).__workflow, undefined, {
+    timeout: 60000,
+  });
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -106,6 +108,12 @@ try {
   await expect(
     components.getByRole("checkbox", { name: "After effect" }),
   ).toBeChecked();
+  const compare = page.getByRole("group", {
+    name: "Preset comparison",
+    exact: true,
+  });
+  await compare.getByRole("button", { name: "Landing", exact: true }).click();
+  await expect(compare).toContainText("Preset ·");
   await button("View original at this frame").click();
   await expect(button("View preset at this frame")).toBeVisible();
   await button("Cancel preview").click();

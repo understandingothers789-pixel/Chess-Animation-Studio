@@ -34,6 +34,8 @@ Open **Quick start** for a guided path from importing a game to checking export.
 
 Open **Captions & transcript** beside the preview in Full Game or Storyboard. Choose **On the board**, **Above the board**, or **Below the board** to add text at the playhead and open its inspector. **Existing captions & text** searches the current timeline by text or shot name. Choose a result to jump to its time and edit it. For timed lyrics or narration, use **Lyrics & timed captions** and scrub the playhead or click a phrase in **Phrase preview** before generating captions. Importing or saving lyrics opens **Review and generate captions**. Use the **Review & generate** button to jump back there.
 
+Use **Enter lyrics** at the top of the dialog to put in your own words. In **Video preview**, switch between **Current captions** and **Draft captions** to check the text and word highlighting on the actual composition. Click a phrase or drag the preview playhead to see the corresponding frame. Use **Generate karaoke captions** or **Generate short captions** when the draft is ready.
+
 In Full Game, select a move and click **Animate move** beside the preview. Choose a preset to preview it on the board, then apply it or open **Apply & fine-tune**. **Tune current move** opens the move inspector. **Composition effects** opens controls for effects across the video.
 
 ## Fit a full game and add board captions
@@ -90,7 +92,7 @@ Use **Move → Movement → Motion profile** to switch between **Polished** and 
 
 ## Tune a move
 
-Select a move and open **Browse and preview presets**. Click a card to audition the move. **Show original** compares the same timeline position. Turn on **Loop move preview** in the inspector to repeat the move. Apply to the active move, checked moves, or all moves. The default applies movement while keeping timing, camera, effects, and existing keys. **Replace all settings** also applies the preset's timing and look. Timing locks still protect locked moves.
+Select a move and open **Browse and preview presets**. Click a card to audition the move. The comparison bar above the board offers **Departure**, **Mid-move**, **Landing**, and **Settled** checkpoints. **View original at this frame** compares the same part of the move even when the preset changes its speed. Use **Play original** or **Play preset** for a moving comparison. Apply to the active move, checked moves, or all moves using the buttons above the preset cards. The default applies movement while keeping timing, camera, effects, and existing keys. **Replace all settings** also applies the preset's timing and look. Timing locks still protect locked moves.
 
 For **Piece flip**, use **Hop height**, **Flip direction**, and **Flip turn span** to adjust the somersault. Choose an enabled marker in **Landing beat** to retime the active move. The inspector reports the landing time and the shift to subsequent moves. Under **Effects → Beat spotlight**, choose **Lead into landing** to bring the zoom in around the same cue. The smooth rhythm exposes zoom amount and ease times. Open **Advanced spotlight settings** for lighting, color, shake, and particles.
 

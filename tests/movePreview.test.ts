@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { blank } from "../src/core/project";
 import { importPgn } from "../src/core/chess";
-import { movePreviewWindow } from "../src/ui/movePreview";
+import { comparableMoveTime, movePreviewWindow } from "../src/ui/movePreview";
+import { segments } from "../src/core/timeline";
 describe("selected-move audition timing", () => {
   it("includes the authored delay and hold without adding capture tails to ordinary moves", () => {
     const p = importPgn(blank(), "1. e4 d5 2. exd5");
@@ -32,5 +33,29 @@ describe("selected-move audition timing", () => {
     expect(movePreviewWindow(p, 99)).toBeNull();
     movePreviewWindow(p, 0);
     expect(JSON.stringify(p)).toBe(before);
+  });
+  it("keeps the same travel or hold progress when comparing differently timed presets", () => {
+    const before = importPgn(blank(), "1. e4 e5");
+    Object.assign(before.moves[1].effect, {
+      delay: 0.3,
+      duration: 1,
+      hold: 0.8,
+    });
+    const after = structuredClone(before);
+    Object.assign(after.moves[1].effect, {
+      delay: 0.1,
+      duration: 3,
+      hold: 0.5,
+    });
+    const a = segments(before)[1];
+    const b = segments(after)[1];
+    const quarterTravel = a.depart + (a.land - a.depart) * 0.25;
+    const halfHold = (a.finish + a.end) / 2;
+    expect(comparableMoveTime(before, after, 1, quarterTravel)).toBeCloseTo(
+      b.depart + (b.land - b.depart) * 0.25,
+    );
+    expect(comparableMoveTime(before, after, 1, halfHold)).toBeCloseTo(
+      (b.finish + b.end) / 2,
+    );
   });
 });

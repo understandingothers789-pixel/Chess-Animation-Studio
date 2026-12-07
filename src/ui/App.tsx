@@ -117,7 +117,11 @@ import {
   type PanelProps,
 } from "./Panels";
 import { Timeline } from "./Timeline";
-import { moveFrameStops, movePreviewWindow } from "./movePreview";
+import {
+  comparableMoveTime,
+  moveFrameStops,
+  movePreviewWindow,
+} from "./movePreview";
 import { SettingsSearch } from "./SettingsSearch";
 import { clock, Select, Range, SettingsScope } from "./controls";
 import type { Settings, ExportProgress } from "../bridge";
@@ -1529,22 +1533,15 @@ export function App() {
     const current = beforePreset ? p : activePreset.preview;
     const next = original ? p : activePreset.preview;
     const index = activePreset.index;
-    const frames = moveFrameStops(current, index);
-    if (!frames.length) return;
-    const at = timeRef.current;
-    const reference =
-      checkpoint ??
-      frames.reduce((best, frame) =>
-        Math.abs(frame.time - at) < Math.abs(best.time - at) ? frame : best,
-      ).label;
-    const comparable =
-      moveFrameStops(next, index).find((frame) => frame.label === reference) ??
-      moveFrameStops(next, index).find((frame) => frame.label === "Mid-move");
-    if (!comparable) return;
+    const at = checkpoint
+      ? moveFrameStops(next, index).find((frame) => frame.label === checkpoint)
+          ?.time
+      : comparableMoveTime(current, next, index, timeRef.current);
+    if (at === undefined) return;
     stop();
     setBeforePreset(original);
-    timeRef.current = comparable.time;
-    setTime(comparable.time);
+    timeRef.current = at;
+    setTime(at);
   }
   function inspectMoveEffect(section: string) {
     workspace.patch({ hideRight: false });
@@ -2171,10 +2168,6 @@ export function App() {
                         onPausePreview={stop}
                         report={message}
                         before={beforePreset}
-                        onBefore={(original) => {
-                          if (activePreset) playPreset(activePreset, original);
-                        }}
-                        onCompareFrame={comparePresetFrame}
                         onPreview={(effects, index) => {
                           const anchorMoveId = p.moves[selected]?.id;
                           if (!anchorMoveId || mode !== "source") return;
@@ -2320,6 +2313,43 @@ export function App() {
                 ))}
             </div>
           </div>
+          {activePreset && (
+            <div
+              className="preset-compare-bar"
+              role="group"
+              aria-label="Preset comparison"
+            >
+              <strong>
+                {beforePreset ? "Original" : "Preset"} ·{" "}
+                {p.moves[activePreset.index]?.san}
+              </strong>
+              <button onClick={() => comparePresetFrame(!beforePreset)}>
+                {beforePreset
+                  ? "View preset at this frame"
+                  : "View original at this frame"}
+              </button>
+              <button onClick={() => playPreset(activePreset, !beforePreset)}>
+                {beforePreset ? "Play preset" : "Play original"}
+              </button>
+              <div
+                className="button-row preset-compare-stops"
+                role="group"
+                aria-label="Compare checkpoint"
+              >
+                {(["Departure", "Mid-move", "Landing", "Settled"] as const).map(
+                  (label) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => comparePresetFrame(beforePreset, label)}
+                    >
+                      {label}
+                    </button>
+                  ),
+                )}
+              </div>
+            </div>
+          )}
           <div className="preview-area">
             <Preview
               drawing={drawing !== null}
@@ -2547,14 +2577,6 @@ export function App() {
                     ))}
                   </select>
                 </label>
-                {activePreset && (
-                  <button
-                    aria-pressed={beforePreset}
-                    onClick={() => playPreset(activePreset, !beforePreset)}
-                  >
-                    {beforePreset ? "Show edited" : "Show original"}
-                  </button>
-                )}
               </div>
               {!introSelected && (
                 <MoveFrames
@@ -2988,6 +3010,8 @@ export function App() {
           addCaption={addQuickCaption}
           editCaption={editPlacedCaption}
           importAudio={() => importAsset("audio", "music")}
+          thumbnailPort={thumbnailPort}
+          graphicsRevision={graphicsRevision}
           close={() => setTranscriptOpen(false)}
         />
       )}

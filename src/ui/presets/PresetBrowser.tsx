@@ -90,8 +90,6 @@ export function PresetBrowser({
   onFineTune,
   previewActive,
   before,
-  onBefore,
-  onCompareFrame,
   report,
 }: {
   project: Project;
@@ -102,8 +100,6 @@ export function PresetBrowser({
   onFineTune: (ids: string[], index: number, kind: SettingsKind) => void;
   previewActive: boolean;
   before: boolean;
-  onBefore: (before: boolean) => void;
-  onCompareFrame: (before: boolean, checkpoint?: string) => void;
   report: (message: string) => void;
   onCancel: () => void;
   onPausePreview: () => void;
@@ -282,6 +278,23 @@ export function PresetBrowser({
           </button>
         ))}
       </div>
+      <div className="button-row preset-apply">
+        <button
+          className="primary"
+          disabled={!selected || !previewMove}
+          onClick={() => apply(false)}
+        >
+          {scope === "selected" && previewMove
+            ? `Apply to ${previewMove.san}`
+            : `Apply to ${targets.length} moves`}
+        </button>
+        <button
+          disabled={!selected || !previewMove}
+          onClick={() => apply(true)}
+        >
+          Apply &amp; fine-tune
+        </button>
+      </div>
       <div className="animation-grid">
         {!visible.length && (
           <div className="preset-empty" role="status">
@@ -409,23 +422,6 @@ export function PresetBrowser({
         ))}
       </div>
       <div className="preset-actions">
-        <div className="button-row preset-apply">
-          <button
-            className="primary"
-            disabled={!selected || !previewMove}
-            onClick={() => apply(false)}
-          >
-            {scope === "selected" && previewMove
-              ? `Apply to ${previewMove.san}`
-              : `Apply to ${targets.length} moves`}
-          </button>
-          <button
-            disabled={!selected || !previewMove}
-            onClick={() => apply(true)}
-          >
-            Apply &amp; fine-tune
-          </button>
-        </div>
         <label>
           Apply animation to{" "}
           <select
@@ -637,18 +633,6 @@ export function PresetBrowser({
           >
             {previewActive ? "Replay preset" : "Preview preset"}
           </button>
-          {previewActive && (
-            <>
-              <button aria-pressed={before} onClick={() => onBefore(!before)}>
-                {before ? "Play preset" : "Play original"}
-              </button>
-              <button onClick={() => onCompareFrame(!before)}>
-                {before
-                  ? "View preset at this frame"
-                  : "View original at this frame"}
-              </button>
-            </>
-          )}
           <button
             disabled={!selected}
             onClick={() => {
@@ -659,23 +643,6 @@ export function PresetBrowser({
             Cancel preview
           </button>
         </div>
-        {previewActive && (
-          <label>
-            Compare checkpoint
-            <select
-              aria-label="Compare checkpoint"
-              value=""
-              onChange={(e) => onCompareFrame(before, e.target.value)}
-            >
-              <option value="" disabled>
-                Choose a frame
-              </option>
-              {["Departure", "Mid-move", "Landing", "Settled"].map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-        )}
       </div>
       {selected && selected.custom >= 0 && p.moves[index] && (
         <button

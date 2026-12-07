@@ -92,6 +92,37 @@ export function moveFrameStops(project: Project, index: number) {
   return stops.sort((a, b) => a.time - b.time);
 }
 
+/** Map a paused frame to the same phase of another take of this move. */
+export function comparableMoveTime(
+  source: Project,
+  target: Project,
+  index: number,
+  time: number,
+) {
+  const sourceClip = segments(source)[index];
+  const targetClip = segments(target)[index];
+  if (!sourceClip || !targetClip) return time;
+  const boundaries = ({
+    start,
+    depart,
+    land,
+    finish,
+    end,
+  }: typeof sourceClip) => [start, depart, land, finish, end];
+  const from = boundaries(sourceClip);
+  const to = boundaries(targetClip);
+  for (let i = 1; i < from.length; i++) {
+    if (time > from[i]) continue;
+    if (from[i] === from[i - 1]) continue;
+    const progress = Math.max(
+      0,
+      (time - from[i - 1]) / (from[i] - from[i - 1]),
+    );
+    return to[i - 1] + (to[i] - to[i - 1]) * progress;
+  }
+  return time <= from[0] ? to[0] : to.at(-1)!;
+}
+
 /** Authored effect windows on the same clock as the move preview. */
 export function moveEffectTiming(project: Project, index: number) {
   const segment = segments(project)[index];

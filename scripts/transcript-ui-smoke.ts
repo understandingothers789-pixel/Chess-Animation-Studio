@@ -154,6 +154,21 @@ try {
   await expect(phrases.getByRole("button").first()).toContainText(
     "This is a brilliant move",
   );
+  const frame = dialog.getByRole("img", {
+    name: "Rendered composition at the caption playhead",
+  });
+  const beforePreview = await state();
+  await phrases.getByRole("button").first().click();
+  await dialog
+    .getByRole("button", { name: "Current captions", exact: true })
+    .click();
+  await expect(frame).toBeVisible();
+  const currentImage = await frame.getAttribute("src");
+  await dialog
+    .getByRole("button", { name: "Draft captions", exact: true })
+    .click();
+  await expect.poll(() => frame.getAttribute("src")).not.toBe(currentImage);
+  assert.deepEqual(await state(), beforePreview);
   await page
     .getByRole("button", {
       name: "Seek word queen at 3.60 seconds",
@@ -265,6 +280,14 @@ try {
   await expect(
     dialog.getByRole("button", { name: "Close captions", exact: true }),
   ).toBeInViewport();
+  const aspect = await frame.evaluate((image) => {
+    const { width, height } = image.getBoundingClientRect();
+    return width / height;
+  });
+  assert.ok(
+    Math.abs(aspect - 9 / 16) < 0.025,
+    "Caption preview shows the entire portrait frame",
+  );
   await page.screenshot({ path: `${evidenceDir}/narrow-transcript.png` });
   await page
     .getByRole("button", { name: "Close captions", exact: true })
@@ -326,7 +349,12 @@ try {
       pixelRanges[1].center < pixelRanges[2].center,
   );
   assert.deepEqual(pixelRanges[0], pixelRanges[3]);
-  await page.getByText("Enter lyrics manually", { exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Enter lyrics", exact: true })
+    .click();
+  await expect(
+    dialog.getByLabel("Manual lyrics", { exact: true }),
+  ).toBeFocused();
   await page
     .getByLabel("Manual lyrics", { exact: true })
     .fill("Shrink it tight");

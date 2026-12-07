@@ -17,6 +17,8 @@ import {
 } from "../../core/transcripts";
 import { presentationDuration } from "../../core/storyboard";
 import { CaptionLayerList } from "./CaptionLayerList";
+import { CaptionFramePreview } from "./CaptionFramePreview";
+import type { ThumbnailPort } from "../storyboard/thumbnails";
 import "./transcript.css";
 const stamp = (n: number) =>
   `${Math.floor(Math.max(0, n) / 60)}:${(Math.max(0, n) % 60).toFixed(2).padStart(5, "0")}`;
@@ -33,6 +35,8 @@ export function TranscriptPanel({
   addCaption,
   editCaption,
   importAudio,
+  thumbnailPort,
+  graphicsRevision,
   close,
 }: {
   p: Project;
@@ -47,11 +51,14 @@ export function TranscriptPanel({
   addCaption: (position?: QuickCaptionPosition) => void;
   editCaption: (id: string, time: number) => void;
   importAudio: () => Promise<void>;
+  thumbnailPort: ThumbnailPort;
+  graphicsRevision: number;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     wordEditor = useRef<HTMLDivElement>(null),
     review = useRef<HTMLElement>(null),
+    manualEditor = useRef<HTMLDetailsElement>(null),
     alive = useRef(true),
     inFlight = useRef(false);
   const [paste, setPaste] = useState(""),
@@ -77,6 +84,7 @@ export function TranscriptPanel({
     [draft, setDraft] = useState<TimedWord | null>(null);
   const t = p.transcripts?.find((t) => t.mode === mode),
     end = presentationDuration(p, mode);
+  const [showDraft, setShowDraft] = useState(Boolean(t));
   const transcriptionAudio = p.assets.find(
     (a) => a.kind === "audio" && a.id === (guide || p.music.asset),
   );
@@ -101,6 +109,7 @@ export function TranscriptPanel({
       });
   };
   const openReview = () => {
+    setShowDraft(true);
     review.current?.scrollIntoView({ block: "start" });
     review.current?.focus({ preventScroll: true });
   };
@@ -157,6 +166,16 @@ export function TranscriptPanel({
     () => phrases.filter((phrase) => phrase.end > 0 && phrase.start < end),
     [phrases, end],
   );
+  const draftProject = useMemo(() => {
+    if (!showDraft || !t || !previewPhrases.length) return null;
+    try {
+      const project = structuredClone(p);
+      generateTranscriptCaptions(project, t, size, style, highlight);
+      return project;
+    } catch {
+      return null;
+    }
+  }, [p, t, size, style, highlight, showDraft, previewPhrases]);
   const previewIndex = previewPhrases.findIndex((phrase) => phrase.end > time);
   const previewStart = Math.max(
     0,
@@ -170,30 +189,8 @@ export function TranscriptPanel({
     if (inFlight.current) void window.studio.cancelTranscription();
     close();
   };
-  return (
-    <dialog
-      ref={dialog}
-      className="transcript-dialog"
-      aria-label="Captions and transcript"
-      onCancel={(e) => {
-        e.preventDefault();
-        dismiss();
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <header className="transcript-heading">
-        <div>
-          <h2>Captions & transcript</h2>
-          <p>
-            {mode === "storyboard" ? "Storyboard output" : "Full Game source"}{" "}
-            timeline · {stamp(time)} / {stamp(end)}
-          </p>
-        </div>
-        <div className="transcript-header-actions">
-          {t && <button onClick={openReview}>Review &amp; generate</button>}
-          <button onClick={dismiss}>Close captions</button>
-        </div>
-      </header>
+  const options = (
+    <>
       <section className="caption-start" aria-labelledby="caption-start-title">
         <h3 id="caption-start-title">Add a caption</h3>
         <p>Adds text at the playhead and opens it for editing.</p>
@@ -241,28 +238,9 @@ export function TranscriptPanel({
           >
             Import transcript
           </button>
-          <button onClick={toggle}>
-            {playing ? "Pause transcript playback" : "Play transcript playback"}
-          </button>
         </div>
-        {end > 0 && (
-          <label className="caption-playhead">
-            Playhead
-            <input
-              type="range"
-              aria-label="Caption playhead"
-              aria-valuetext={stamp(time)}
-              min={0}
-              max={end}
-              step="any"
-              value={Math.min(time, end)}
-              onChange={(event) => seek(event.target.valueAsNumber)}
-            />
-            <span>{stamp(time)}</span>
-          </label>
-        )}
       </section>
-      <details key={t?.id ?? "new-lyrics"}>
+      <details ref={manualEditor} key={t?.id ?? "new-lyrics"}>
         <summary>Enter lyrics manually</summary>
         <p className="hint">
           Type or paste the exact lyrics. Choose the time range for a line or
@@ -550,12 +528,6 @@ export function TranscriptPanel({
         </div>
         {busy && <p role="status">{task}</p>}
       </details>
-      {error && (
-        <p className="danger" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
       {t && (
         <section
           className="caption-generate"
@@ -794,7 +766,9 @@ export function TranscriptPanel({
                     seek(at);
                     setDraft({ ...w });
                     requestAnimationFrame(() =>
-                      wordEditor.current?.scrollIntoView({ block: "nearest" }),
+                      wordEditor.current?.scrollIntoView({
+                        block: "nearest",
+                      }),
                     );
                   }}
                 >
@@ -864,6 +838,123 @@ export function TranscriptPanel({
           )}
         </section>
       )}
+    </>
+  );
+  return (
+    <dialog
+      ref={dialog}
+      className="transcript-dialog"
+      aria-label="Captions and transcript"
+      onCancel={(e) => {
+        e.preventDefault();
+        dismiss();
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <header className="transcript-heading">
+        <div>
+          <h2>Captions & transcript</h2>
+          <p>
+            {mode === "storyboard" ? "Storyboard output" : "Full Game source"}{" "}
+            timeline · {stamp(time)} / {stamp(end)}
+          </p>
+        </div>
+        <div className="transcript-header-actions">
+          <button
+            onClick={() => {
+              const editor = manualEditor.current;
+              if (!editor) return;
+              editor.open = true;
+              editor.scrollIntoView({ block: "start" });
+              editor.querySelector("textarea")?.focus({ preventScroll: true });
+            }}
+          >
+            Enter lyrics
+          </button>
+          {t && <button onClick={openReview}>Review &amp; generate</button>}
+          <button onClick={dismiss}>Close captions</button>
+        </div>
+      </header>
+      <div className="transcript-workspace">
+        <div className="transcript-options">{options}</div>
+        <aside
+          className="transcript-preview"
+          aria-label="Caption video preview"
+        >
+          <div className="caption-preview-heading">
+            <h3>Video preview</h3>
+            <button
+              disabled={end <= 0}
+              onClick={toggle}
+              aria-label={
+                playing
+                  ? "Pause transcript playback"
+                  : "Play transcript playback"
+              }
+            >
+              {playing ? "Pause" : "Play"}
+            </button>
+          </div>
+          {t && (
+            <div
+              className="button-row caption-preview-versions"
+              role="group"
+              aria-label="Preview caption version"
+            >
+              <button
+                aria-pressed={!showDraft}
+                aria-label="Current captions"
+                onClick={() => setShowDraft(false)}
+              >
+                Current
+              </button>
+              <button
+                aria-pressed={showDraft}
+                aria-label="Draft captions"
+                onClick={() => setShowDraft(true)}
+              >
+                Draft
+              </button>
+            </div>
+          )}
+          <CaptionFramePreview
+            project={draftProject ?? p}
+            mode={mode}
+            time={time}
+            playing={playing}
+            port={thumbnailPort}
+            revision={graphicsRevision}
+          />
+          {showDraft && t && !draftProject && (
+            <p className="hint">
+              Showing the current timeline. Check the draft timing and caption
+              length.
+            </p>
+          )}
+          {end > 0 && (
+            <label className="caption-playhead">
+              <span className="sr-only">Playhead</span>
+              <input
+                type="range"
+                aria-label="Caption playhead"
+                aria-valuetext={stamp(time)}
+                min={0}
+                max={end}
+                step="any"
+                value={Math.min(time, end)}
+                onChange={(event) => seek(event.target.valueAsNumber)}
+              />
+              <span>{stamp(time)}</span>
+            </label>
+          )}
+          {error && (
+            <p className="danger" role="alert">
+              {error}
+            </p>
+          )}
+          {notice && <p role="status">{notice}</p>}
+        </aside>
+      </div>
     </dialog>
   );
 }

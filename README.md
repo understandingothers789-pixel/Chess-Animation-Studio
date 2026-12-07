@@ -1,4 +1,4 @@
-# Chess Animation Studio · 0.2.65
+# Chess Animation Studio · 0.2.66
 
 A desktop editor for animated chess videos. Import a PGN or FEN, shape individual moves, align landings to music, and export MP4.
 
@@ -7,6 +7,8 @@ A desktop editor for animated chess videos. Import a PGN or FEN, shape individua
 Use **Make a chess tip** to draft 5-, 10-, or 30-second portrait lessons. Follow the [OBS setup guide](docs/USER_GUIDE.md#record-a-studio-tip-in-the-v567-obs-collection) to keep your existing camera and mic.
 
 ## Windows downloads
+
+**[Download Chess Animation Studio 0.2.66 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.66/Chess-Animation-Studio-0.2.66-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.66/Chess-Animation-Studio-0.2.66-Windows-x64.zip.sha256)
 
 **[Download Chess Animation Studio 0.2.65 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.65/Chess-Animation-Studio-0.2.65-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.65/Chess-Animation-Studio-0.2.65-Windows-x64.zip.sha256)
 
@@ -169,6 +171,18 @@ The app and the Cburnett/Merida piece assets are distributed under GPL terms; Ne
 ## Version history
 
 Expand any version to read its recorded changes. Older entries may describe the build and validation process used at the time.
+
+<details>
+<summary>0.2.66</summary>
+
+- **Captions & transcript** shows the rendered video beside the timing controls. Compare existing captions with a draft before generating, and check karaoke highlights while seeking or playing.
+- **Enter lyrics** goes directly to manual wording. The preview keeps playback and the caption playhead together while you review phrases and words.
+- Animation previews put the original/preset controls and departure, mid-move, landing, and settled frames beside the board. Frame comparisons stay in the same phase when timing changes.
+- **Apply** and **Apply & fine-tune** are available above the preset cards.
+
+Extract the entire ZIP before opening Chess Animation Studio.exe.
+
+</details>
 
 <details>
 <summary>0.2.65</summary>

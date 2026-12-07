@@ -1,5 +1,6 @@
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { blank } from "../src/core/project";
@@ -158,16 +159,31 @@ try {
     name: "Rendered composition at the caption playhead",
   });
   const beforePreview = await state();
-  await phrases.getByRole("button").first().click();
-  await dialog
-    .getByRole("button", { name: "Current captions", exact: true })
-    .click();
+  await dialog.getByRole("slider", { name: "Caption playhead" }).fill("3.3");
+  const currentCaptions = dialog.getByRole("button", {
+    name: "Current captions",
+    exact: true,
+  });
+  const draftCaptions = dialog.getByRole("button", {
+    name: "Draft captions",
+    exact: true,
+  });
+  const imageHash = async () =>
+    createHash("sha256")
+      .update((await frame.getAttribute("src")) ?? "")
+      .digest("hex");
+  await currentCaptions.click();
+  await expect(currentCaptions).toHaveAttribute("aria-pressed", "true");
   await expect(frame).toBeVisible();
-  const currentImage = await frame.getAttribute("src");
-  await dialog
-    .getByRole("button", { name: "Draft captions", exact: true })
-    .click();
-  await expect.poll(() => frame.getAttribute("src")).not.toBe(currentImage);
+  const currentImage = await imageHash();
+  await draftCaptions.click();
+  await expect(draftCaptions).toHaveAttribute("aria-pressed", "true");
+  await expect(frame).toBeVisible();
+  assert.notEqual(
+    await imageHash(),
+    currentImage,
+    "The draft frame renders its captions",
+  );
   assert.deepEqual(await state(), beforePreview);
   await page
     .getByRole("button", {

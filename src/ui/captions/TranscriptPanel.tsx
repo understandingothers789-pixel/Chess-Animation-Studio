@@ -918,6 +918,7 @@ export function TranscriptPanel({
             </div>
           )}
           <CaptionFramePreview
+            key={draftProject ? "draft" : "current"}
             project={draftProject ?? p}
             mode={mode}
             time={time}

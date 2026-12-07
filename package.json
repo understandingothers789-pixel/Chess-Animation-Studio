@@ -1,7 +1,7 @@
 {
   "name": "chess-animation-studio",
   "productName": "Chess Animation Studio",
-  "version": "0.2.64",
+  "version": "0.2.65",
   "private": true,
   "description": "Local chess animation editor",
   "author": "Chess Animation Studio contributors",

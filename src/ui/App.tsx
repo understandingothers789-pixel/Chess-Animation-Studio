@@ -4,7 +4,11 @@ import { audioEvents } from "../core/audioEvents";
 import { storyboardDuckEnvelope } from "../core/audio/ducking";
 import { moveShort } from "../core/storyTemplates";
 import { ChessTipBuilder } from "./storyboard/ChessTipBuilder";
-import type { createChessTip } from "../core/chessTips";
+import { type createChessTip, tipZoomSeconds } from "../core/chessTips";
+import {
+  ChessTipInspector,
+  ChessTipSequence,
+} from "./storyboard/ChessTipEditor";
 import { normalizeMusicRange } from "../core/audio/timing";
 import { MoveFrames } from "./preview/MoveFrames";
 import { TranscriptPanel } from "./captions/TranscriptPanel";
@@ -162,6 +166,10 @@ export function App() {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const [chessTipOpen, setChessTipOpen] = useState(false);
+  const [tipAdvanced, setTipAdvanced] = useState(false);
+  const isTip =
+    mode === "storyboard" && p.format === "vertical" && !!p.chessTips;
+  const focusedTip = isTip && !tipAdvanced;
   const [annotationFocus, setAnnotationFocus] = useState(0);
   const [annotationId, setAnnotationId] = useState<string | null>(null);
   const [annotationIds, setAnnotationIds] = useState<string[]>([]);
@@ -826,6 +834,7 @@ export function App() {
       : "source";
     setMode(nextMode);
     modeRef.current = nextMode;
+    setTipAdvanced(false);
     workspace.preset(nextMode === "storyboard" ? "Storyboard" : "Editing");
     setShotId(project.storyboard.shots[0]?.id ?? null);
     setSelected(0);
@@ -1218,6 +1227,8 @@ export function App() {
     clearPresetPreview();
     if (modeRef.current !== "storyboard") switchMode("storyboard");
     workspace.preset("Storyboard");
+    workspace.patch({ hideRight: false });
+    setTipAdvanced(false);
     edit.begin();
     try {
       edit("Make a chess tip", (draft) => {
@@ -1352,6 +1363,9 @@ export function App() {
     mode === "storyboard" ? resolveStoryboardFrame(p, time) : null;
   const selectedShot =
     p.storyboard.shots.find((s) => s.id === shotId) ?? p.storyboard.shots[0];
+  const tipShot = focusedTip
+    ? story?.shots.find((entry) => entry.shot.id === selectedShot?.id)
+    : undefined;
   const currentAnnotations =
     mode === "storyboard"
       ? (currentStory?.shot.annotations ?? [])
@@ -1392,6 +1406,7 @@ export function App() {
     setTranscriptOpen(true);
   };
   const editPlacedCaption = (id: string, at: number) => {
+    if (focusedTip) setTipAdvanced(true);
     seek(at);
     selectVisualAnnotation(id);
     setAnnotationFocus((n) => n + 1);
@@ -1407,6 +1422,7 @@ export function App() {
       serial: Date.now(),
     });
   };
+  const openPresentation = () => run(() => window.studio.presentation(isTip));
   const addQuickCaption = (position?: QuickCaptionPosition) => {
     try {
       const length =
@@ -1447,6 +1463,7 @@ export function App() {
         if (position && !tip) d.layouts[d.format].captionBands = true;
       });
       if (a.start < annotationTime) seek(time + a.start - annotationTime);
+      if (focusedTip) setTipAdvanced(true);
       selectVisualAnnotation(a.id);
       setAnnotationFocus((n) => n + 1);
     } catch (e) {
@@ -1755,17 +1772,10 @@ export function App() {
             <Redo2 size={16} />
           </button>
           <button
-            onClick={() =>
-              run(() =>
-                window.studio.presentation(
-                  mode === "storyboard" &&
-                    p.format === "vertical" &&
-                    !!p.chessTips,
-                ),
-              )
-            }
+            onClick={openPresentation}
+            title="Open a clean output window for OBS Window Capture"
           >
-            <Monitor size={15} /> Present
+            <Monitor size={15} /> {isTip ? "Present for OBS" : "Present"}
           </button>
           <button className="primary" onClick={openExport}>
             <Download size={15} /> Export MP4
@@ -1842,11 +1852,13 @@ export function App() {
       )}
       <WorkspaceBar
         workspace={workspace}
+        focusedTip={focusedTip}
         onQuickStart={() => {
           stop();
           setQuickStartOpen(true);
         }}
         onPreset={(name) => {
+          if (isTip) setTipAdvanced(true);
           if (name === "Storyboard") switchMode("storyboard", false);
           if (name === "Editing") switchMode("source", false);
         }}
@@ -1868,6 +1880,7 @@ export function App() {
             Storyboard · {p.storyboard.shots.length} shots
           </button>
           <button
+            className={mode === "source" ? "tip-create-entry" : undefined}
             onClick={() => {
               stop();
               setChessTipOpen(true);
@@ -1875,6 +1888,24 @@ export function App() {
           >
             Make a chess tip
           </button>
+          {isTip && (
+            <button
+              aria-pressed={tipAdvanced}
+              onClick={() => {
+                setTipAdvanced(!tipAdvanced);
+                if (!tipAdvanced) {
+                  workspace.preset("Storyboard");
+                  workspace.patch({
+                    hideLeft: false,
+                    hideRight: false,
+                    hideTimeline: false,
+                  });
+                } else workspace.patch({ hideRight: false });
+              }}
+            >
+              {tipAdvanced ? "Back to tip editor" : "Full storyboard tools"}
+            </button>
+          )}
           {mode === "source" && (
             <button
               disabled={!p.moves[selected] || p.storyboard.shots.length > 197}
@@ -1886,13 +1917,15 @@ export function App() {
           )}
         </div>
         <small>
-          {mode === "storyboard"
-            ? "Arrange shots for your finished video"
-            : "Edit moves in game order"}
+          {focusedTip
+            ? `${story?.shots.length ?? 0} shots · ${+(story?.duration ?? 0).toFixed(2)} s · 9:16`
+            : mode === "storyboard"
+              ? "Arrange shots for your finished video"
+              : "Edit moves in game order"}
         </small>
       </div>
       <div
-        className={`workspace flexible ${mode === "storyboard" ? "storyboard-workspace" : ""} ${layout.compact ? "compact-nav" : ""} ${layout.hideLeft ? "left-hidden" : ""} ${layout.hideRight ? "right-hidden" : ""} ${layout.hideTimeline ? "timeline-hidden" : ""}`}
+        className={`workspace flexible ${mode === "storyboard" ? "storyboard-workspace" : ""} ${focusedTip ? "tip-workspace" : ""} ${layout.compact ? "compact-nav" : ""} ${focusedTip || layout.hideLeft ? "left-hidden" : ""} ${layout.hideRight ? "right-hidden" : ""} ${layout.hideTimeline ? "timeline-hidden" : ""}`}
         style={
           {
             "--left": `${layout.left}px`,
@@ -2190,47 +2223,49 @@ export function App() {
           onChange={(left) => workspace.patch({ left })}
         />
         <main className="studio">
-          <div className="composition-bar">
-            <div>
-              <span className="eyebrow">COMPOSITION</span>
-              <strong>{p.title}</strong>
-            </div>
-            {mode === "source" && p.lines.length > 1 && (
+          {!focusedTip && (
+            <div className="composition-bar">
+              <div>
+                <span className="eyebrow">COMPOSITION</span>
+                <strong>{p.title}</strong>
+              </div>
+              {mode === "source" && p.lines.length > 1 && (
+                <Select
+                  label="Game line"
+                  value={String(p.line)}
+                  options={p.lines.map(
+                    (line, i) =>
+                      [
+                        String(i),
+                        `${line.name} (${i === p.line ? p.moves.length : line.sans.length})`,
+                      ] as const,
+                  )}
+                  onChange={(value) => chooseLine(Number(value))}
+                />
+              )}
               <Select
-                label="Game line"
-                value={String(p.line)}
-                options={p.lines.map(
-                  (line, i) =>
-                    [
-                      String(i),
-                      `${line.name} (${i === p.line ? p.moves.length : line.sans.length})`,
-                    ] as const,
-                )}
-                onChange={(value) => chooseLine(Number(value))}
+                label="Output format"
+                value={
+                  p.format === "vertical" && p.shorts.enabled
+                    ? "shorts"
+                    : p.format
+                }
+                options={[
+                  ["landscape", "16:9 Landscape"],
+                  ["vertical", "9:16 Vertical"],
+                  ["shorts", "9:16 Shorts · cropped board"],
+                  ["square", "1:1 Square"],
+                  ["square-in-vertical", "Square in vertical"],
+                ]}
+                onChange={(v) =>
+                  edit("Output format", (p) => {
+                    p.format = v === "shorts" ? "vertical" : v;
+                    p.shorts.enabled = v === "shorts";
+                  })
+                }
               />
-            )}
-            <Select
-              label="Output format"
-              value={
-                p.format === "vertical" && p.shorts.enabled
-                  ? "shorts"
-                  : p.format
-              }
-              options={[
-                ["landscape", "16:9 Landscape"],
-                ["vertical", "9:16 Vertical"],
-                ["shorts", "9:16 Shorts · cropped board"],
-                ["square", "1:1 Square"],
-                ["square-in-vertical", "Square in vertical"],
-              ]}
-              onChange={(v) =>
-                edit("Output format", (p) => {
-                  p.format = v === "shorts" ? "vertical" : v;
-                  p.shorts.enabled = v === "shorts";
-                })
-              }
-            />
-          </div>
+            </div>
+          )}
           <div
             className="composition-actions"
             role="group"
@@ -2314,16 +2349,20 @@ export function App() {
               selectedAnnotation={annotationId}
               selectedAnnotations={annotationIds}
               onAddCaption={addQuickCaption}
-              onCaptionBands={() =>
-                edit("Toggle room for captions", (d) => {
-                  const layout = d.layouts[d.format];
-                  layout.captionBands = !layout.captionBands;
-                })
+              onCaptionBands={
+                focusedTip
+                  ? undefined
+                  : () =>
+                      edit("Toggle room for captions", (d) => {
+                        const layout = d.layouts[d.format];
+                        layout.captionBands = !layout.captionBands;
+                      })
               }
               onTranscript={openCaptions}
               onSelectAnnotation={selectVisualAnnotation}
               seek={seek}
               onEditAnnotation={(id) => {
+                if (focusedTip) setTipAdvanced(true);
                 stop();
                 setAnnotationId(id);
                 setAnnotationIds([id]);
@@ -2418,7 +2457,9 @@ export function App() {
               }}
             />
             <div className="preview-caption">
-              <span>● EXACT-TIME PREVIEW</span>
+              <span>
+                {focusedTip ? "PORTRAIT PREVIEW" : "● EXACT-TIME PREVIEW"}
+              </span>
               <span>
                 {sizes[p.format].join(" × ")} · {fps} FPS
               </span>
@@ -2543,15 +2584,27 @@ export function App() {
               />
             </>
           )}
-          <Splitter
-            label="Timeline height"
-            vertical
-            value={layout.timeline}
-            min={120}
-            max={520}
-            onChange={(timeline) => workspace.patch({ timeline })}
-          />
-          {mode === "storyboard" ? (
+          {!focusedTip && (
+            <Splitter
+              label="Timeline height"
+              vertical
+              value={layout.timeline}
+              min={120}
+              max={520}
+              onChange={(timeline) => workspace.patch({ timeline })}
+            />
+          )}
+          {focusedTip && story ? (
+            <ChessTipSequence
+              project={p}
+              shots={story.shots}
+              selected={tipShot?.shot.id}
+              seek={seek}
+              thumbnails={thumbnails}
+              graphicsRevision={graphicsRevision}
+              playing={playing}
+            />
+          ) : mode === "storyboard" ? (
             <StoryTimeline
               playShot={previewStoryShot}
               assets={previewAssets}
@@ -2644,15 +2697,17 @@ export function App() {
               edit={edit}
             />
           )}
-          <BoardMarksTrack
-            project={p}
-            mode={mode}
-            time={time}
-            end={end}
-            edit={storyEdit}
-            seek={seek}
-            select={selectVisualAnnotation}
-          />
+          {(!focusedTip || boardMode || drawing) && (
+            <BoardMarksTrack
+              project={p}
+              mode={mode}
+              time={time}
+              end={end}
+              edit={storyEdit}
+              seek={seek}
+              select={selectVisualAnnotation}
+            />
+          )}
         </main>
         <Splitter
           label="Right inspector width"
@@ -2662,7 +2717,30 @@ export function App() {
           onChange={(right) => workspace.patch({ right })}
         />
         <div className="inspector-host">
-          {mode === "storyboard" ? (
+          {focusedTip ? (
+            <ChessTipInspector
+              project={p}
+              entry={tipShot}
+              edit={storyEdit}
+              focus={(entry) =>
+                seek(
+                  Math.max(
+                    Math.min(entry.end - 0.001, entry.start + tipZoomSeconds),
+                    currentStory?.shot.id === entry.shot.id
+                      ? timeRef.current
+                      : entry.start,
+                  ),
+                )
+              }
+              preview={previewStoryShot}
+              animate={(entry) => {
+                openSource(entry.startIndex, false, entry.sourceLine);
+                openAnimationLibrary();
+              }}
+              advanced={() => setTipAdvanced(true)}
+              importNarration={() => importAsset("audio", "music")}
+            />
+          ) : mode === "storyboard" ? (
             <ShotInspector
               p={p}
               id={selectedShot?.id ?? null}
@@ -2864,6 +2942,7 @@ export function App() {
         <ChessTipBuilder
           project={p}
           selected={selected}
+          thumbnailPort={thumbnailPort}
           apply={applyChessTip}
           close={() => setChessTipOpen(false)}
         />
@@ -2872,6 +2951,10 @@ export function App() {
         <QuickStart
           hasMoves={!!p.moves.length}
           close={() => setQuickStartOpen(false)}
+          tip={() => {
+            setQuickStartOpen(false);
+            setChessTipOpen(true);
+          }}
           importGame={() => {
             setQuickStartOpen(false);
             revealGameImport();

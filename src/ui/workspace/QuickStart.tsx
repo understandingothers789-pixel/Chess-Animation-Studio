@@ -4,6 +4,7 @@ export function QuickStart({
   hasMoves,
   importGame,
   sample,
+  tip,
   captions,
   animate,
   close,
@@ -11,6 +12,7 @@ export function QuickStart({
   hasMoves: boolean;
   importGame: () => void;
   sample: () => void;
+  tip: () => void;
   captions: () => void;
   animate: () => void;
   close: () => void;
@@ -38,6 +40,16 @@ export function QuickStart({
         <h2 id="quick-start-title">Make your first video</h2>
         <button onClick={close}>Close quick start</button>
       </header>
+      <section className="quick-start-tip">
+        <h3>Make a short chess tip</h3>
+        <p>
+          Build a portrait lesson from a position or move, with space for
+          captions or your OBS facecam.
+        </p>
+        <button className="primary" onClick={tip}>
+          Make a chess tip
+        </button>
+      </section>
       <ol>
         <li>
           <h3>Start with a game</h3>

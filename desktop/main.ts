@@ -245,7 +245,10 @@ function windowOf(role: string, portrait = false) {
     show: role !== "export",
     icon: path.join(root, "dist/studio-mark.png"),
     backgroundColor: "#101715",
-    title: `Chess Animation Studio ${VERSION}`,
+    title:
+      role === "presentation"
+        ? "Chess Animation Studio — Presentation"
+        : `Chess Animation Studio ${VERSION}`,
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -1051,13 +1054,28 @@ app.whenReady().then(async () => {
     target?.destroy();
     await active?.cancel();
   });
+  let presentationPortrait = false;
   handle("presentation", async (portrait?: boolean) => {
+    const vertical = portrait === true;
     if (presentation && !presentation.isDestroyed()) {
+      if (vertical !== presentationPortrait) {
+        presentation.setAspectRatio(vertical ? 9 / 16 : 0);
+        presentation.setMinimumSize(
+          vertical ? 270 : 1100,
+          vertical ? 480 : 700,
+        );
+        presentation.setContentSize(
+          vertical ? 450 : 1280,
+          vertical ? 800 : 720,
+        );
+        presentationPortrait = vertical;
+      }
       presentation.focus();
       return;
     }
-    presentation = windowOf("presentation", portrait === true);
-    if (portrait === true) presentation.setAspectRatio(9 / 16);
+    presentationPortrait = vertical;
+    presentation = windowOf("presentation", vertical);
+    if (vertical) presentation.setAspectRatio(9 / 16);
     presentation.webContents.once("did-finish-load", () => {
       if (lastState) presentation?.webContents.send("present-state", lastState);
     });

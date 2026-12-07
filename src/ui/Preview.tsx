@@ -346,9 +346,10 @@ export function Preview({
       const shellAspect = window.innerWidth / Math.max(1, window.innerHeight);
       setFullView({
         ...editorView,
-        zoom: portrait
-          ? Math.max(1, Math.min(1.65, (shellAspect * 16) / 9))
-          : 1,
+        zoom:
+          portrait && !(mode === "storyboard" && project.chessTips)
+            ? Math.max(1, Math.min(1.65, (shellAspect * 16) / 9))
+            : 1,
         offset: { x: 0, y: 0 },
         pan: false,
       });

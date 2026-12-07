@@ -62,7 +62,9 @@ try {
         project: structuredClone(w.__stored),
         path: "/test/story.castudio",
       }),
-      presentation: async () => {},
+      presentation: async (portrait: boolean) => {
+        w.__presentPortrait = portrait;
+      },
     };
   });
   await page.goto(origin);
@@ -343,6 +345,9 @@ try {
   const tip = page.getByRole("dialog", { name: "Make a chess tip" });
   await expect(tip.getByLabel("Video length")).toHaveValue("30");
   await tip.getByLabel("Position or move").selectOption(source[0].id);
+  await expect(
+    tip.getByRole("img", { name: "Hook portrait preview" }),
+  ).toBeVisible();
   await tip.getByLabel("Hook", { exact: true }).fill("Spot the center pawn.");
   await tip
     .getByLabel("Explanation", { exact: true })
@@ -350,11 +355,16 @@ try {
   await tip
     .getByLabel("Takeaway", { exact: true })
     .fill("Then develop a knight.");
+  await expect(
+    tip.getByRole("img", { name: "Takeaway portrait preview" }),
+  ).toBeVisible();
+  await snap("22a-chess-tip-builder");
   const createTip = tip.getByRole("button", { name: "Create 30-second tip" });
   await expect(createTip).toBeDisabled();
   await tip.getByRole("checkbox").check();
   await createTip.click();
-  await expect(page.locator(".shot-card")).toHaveCount(3);
+  const tipSequence = page.getByRole("navigation", { name: "Chess tip shots" });
+  await expect(tipSequence.getByRole("button")).toHaveCount(3);
   const builtTip = await state();
   assert.deepEqual(
     builtTip.storyboard.shots.map((shot: any) => shot.duration),
@@ -366,10 +376,63 @@ try {
     "true",
   );
   await page.getByRole("button", { name: "2× Quarter" }).click();
+  await page.getByRole("button", { name: "Focus top right" }).click();
   assert.equal((await state()).storyboard.shots[0].tipCamera.zoom, 2);
+  assert.equal((await state()).storyboard.shots[0].tipCamera.focusX, 100);
   await page.getByRole("button", { name: "1× Full" }).click();
-  await page.getByLabel("Seek storyboard", { exact: true }).fill("6");
+  await tipSequence
+    .getByRole("button", { name: /Demonstrate the move/ })
+    .click();
+  await expect(page.getByLabel("Shot lesson text")).toHaveValue(
+    "Control the center.",
+  );
+  await page.getByLabel("Shot lesson text").fill("Play e4 and control d5.");
+  await page.getByRole("button", { name: "OBS facecam", exact: true }).click();
+  const facecamTip = await state();
+  assert.equal(facecamTip.chessTips.lowerPanel, "facecam");
+  assert.equal(
+    facecamTip.storyboard.shots[1].annotations[0].text,
+    "Play e4 and control d5.",
+  );
+  assert.equal(facecamTip.storyboard.shots[1].annotations[0].y, 0.115);
+  await page
+    .getByRole("button", { name: "Present for OBS", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(() => (window as any).__presentPortrait),
+    true,
+  );
+  await expect
+    .poll(() =>
+      page
+        .locator(".preview-host canvas")
+        .evaluate((canvas: HTMLCanvasElement) => canvas.clientHeight),
+    )
+    .toBeGreaterThan(365);
   await snap("22-chess-tips");
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await expect
+    .poll(() =>
+      page
+        .locator(".preview-host canvas")
+        .evaluate((canvas: HTMLCanvasElement) => canvas.clientHeight),
+    )
+    .toBeGreaterThan(220);
+  await snap("23-chess-tips-laptop");
+  await page
+    .getByRole("button", { name: "Full storyboard tools", exact: true })
+    .click();
+  await expect(page.locator(".shot-card")).toHaveCount(3);
+  await page
+    .getByRole("button", { name: "Back to tip editor", exact: true })
+    .click();
+  await expect(tipSequence.getByRole("button")).toHaveCount(3);
+  await page
+    .getByRole("button", { name: "Edit move animation", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Search animation presets", { exact: true }),
+  ).toBeVisible();
   assert.deepEqual(errors, []);
   console.log(
     "PASS: real storyboard UI add/select, accurate thumbnails, native drag + keyboard, single Undo, duplicate, caption, timing drag, holds/title, rendered template preview and countdown, tactical arrows, slow-motion replay, playback/seek, formats, save/reopen, source preservation, responsive screenshots; zero page errors.",

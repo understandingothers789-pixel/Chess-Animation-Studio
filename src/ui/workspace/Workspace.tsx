@@ -205,10 +205,12 @@ export function WorkspaceBar({
   workspace,
   onPreset,
   onQuickStart,
+  focusedTip = false,
 }: {
   workspace: ReturnType<typeof useWorkspace>;
   onPreset?: (name: string) => void;
   onQuickStart: () => void;
+  focusedTip?: boolean;
 }) {
   const { layout: l, patch, preset } = workspace;
   return (
@@ -233,30 +235,36 @@ export function WorkspaceBar({
           ))}
         </select>
       </label>
-      <button
-        aria-pressed={!l.hideLeft}
-        onClick={() => patch({ hideLeft: !l.hideLeft })}
-      >
-        Settings
-      </button>
+      {!focusedTip && (
+        <button
+          aria-pressed={!l.hideLeft}
+          onClick={() => patch({ hideLeft: !l.hideLeft })}
+        >
+          Settings
+        </button>
+      )}
       <button
         aria-pressed={!l.hideRight}
         onClick={() => patch({ hideRight: !l.hideRight })}
       >
         Inspector
       </button>
-      <button
-        aria-pressed={!l.hideTimeline}
-        onClick={() => patch({ hideTimeline: !l.hideTimeline })}
-      >
-        Timeline
-      </button>
-      <button
-        aria-pressed={l.compact}
-        onClick={() => patch({ compact: !l.compact })}
-      >
-        Compact navigation
-      </button>
+      {!focusedTip && (
+        <button
+          aria-pressed={!l.hideTimeline}
+          onClick={() => patch({ hideTimeline: !l.hideTimeline })}
+        >
+          Timeline
+        </button>
+      )}
+      {!focusedTip && (
+        <button
+          aria-pressed={l.compact}
+          onClick={() => patch({ compact: !l.compact })}
+        >
+          Compact navigation
+        </button>
+      )}
       <label>
         UI scale{" "}
         <select

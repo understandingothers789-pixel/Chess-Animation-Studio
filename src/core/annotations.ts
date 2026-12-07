@@ -44,6 +44,7 @@ export const annotationSchema = z
       })
       .optional(),
     transcriptId: z.string().max(100).optional(),
+    tipCaption: z.literal(true).optional(),
     kind: z.enum(["arrow", "circle", "square", "text", "caption"]),
     from: z.string().regex(/^[a-h][1-8]$/),
     to: z.string().regex(/^[a-h][1-8]$/),

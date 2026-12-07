@@ -1,4 +1,4 @@
-import { annotation } from "./annotations";
+import { annotation, type Annotation } from "./annotations";
 import { buildGame, xy } from "./chess";
 import type { Project, StoryboardShot } from "./project";
 import { shotFromMove } from "./storyboard";
@@ -9,6 +9,10 @@ export type TipCamera = NonNullable<StoryboardShot["tipCamera"]>;
 export type TipLayout = NonNullable<Project["chessTips"]>;
 export const fullTipBoard: TipCamera = { zoom: 1, focusX: 50, focusY: 50 };
 export const tipZoomSeconds = 0.45;
+export const tipLengths: Record<
+  TipDuration,
+  readonly [number, number, number]
+> = { 5: [1, 2.5, 1.5], 10: [2, 5, 3], 30: [5, 17, 8] };
 export const tipBounds = {
   board: { x: 164, y: 334, width: 752, height: 752 },
   title: { x: 164, y: 1104, width: 752, height: 86 },
@@ -17,6 +21,74 @@ export const tipBounds = {
 
 function clamp(value: number, low: number, high: number) {
   return Math.max(low, Math.min(high, value));
+}
+
+export function tipCaption(shot: StoryboardShot) {
+  return (
+    shot.annotations.find(
+      (layer) => layer.kind === "caption" && layer.tipCaption,
+    ) ??
+    (shot.tipCamera &&
+      shot.annotations.find(
+        (layer) =>
+          layer.kind === "caption" &&
+          !layer.transcriptId &&
+          layer.size === 56 &&
+          layer.color === "#F6E6C8" &&
+          layer.background === "#16191E" &&
+          layer.start === 0 &&
+          (layer.y === 0.115 || layer.y === 0.736),
+      ))
+  );
+}
+
+function placeTipCaption(
+  layer: Annotation,
+  lowerPanel: TipLayout["lowerPanel"],
+) {
+  layer.tipCaption = true;
+  layer.y = lowerPanel === "facecam" ? 0.115 : 0.736;
+  layer.layout.maxLines = lowerPanel === "facecam" ? 3 : 4;
+}
+
+export function setTipText(
+  shot: StoryboardShot,
+  text: string,
+  lowerPanel: TipLayout["lowerPanel"],
+) {
+  const existing = tipCaption(shot);
+  if (existing) {
+    existing.tipCaption = true;
+    existing.text = text;
+    return;
+  }
+  if (!text || shot.annotations.length >= 2000) return;
+  const layer = annotation("caption", 0);
+  Object.assign(layer, {
+    text,
+    end: shot.duration,
+    size: 56,
+    color: "#F6E6C8",
+    background: "#16191E",
+    entrance: "none",
+    exit: "none",
+  });
+  layer.layout.maxWidth = 0.65;
+  layer.layout.weight = 700;
+  placeTipCaption(layer, lowerPanel);
+  shot.annotations.push(layer);
+}
+
+export function setTipLowerPanel(
+  project: Project,
+  lowerPanel: TipLayout["lowerPanel"],
+) {
+  if (!project.chessTips || project.chessTips.lowerPanel === lowerPanel) return;
+  project.chessTips.lowerPanel = lowerPanel;
+  for (const shot of project.storyboard.shots) {
+    const layer = tipCaption(shot);
+    if (layer) placeTipCaption(layer, lowerPanel);
+  }
 }
 
 export function tipCrop(camera: TipCamera, previous?: TipCamera, progress = 1) {
@@ -80,15 +152,9 @@ export function createChessTip(
     ? shotFromMove(project, step.move.id)
     : position("before");
   const takeaway = position("after");
-  const lengths =
-    options.duration === 30
-      ? [5, 17, 8]
-      : options.duration === 10
-        ? [2, 5, 3]
-        : [1, 2.5, 1.5];
+  const lengths = tipLengths[options.duration];
   const title =
     options.layout.title.trim() || `${options.duration}-SECOND CHESS TIPS`;
-  const captionY = options.layout.lowerPanel === "facecam" ? 0.115 : 0.736;
   const captions = [options.hook, options.explanation, options.takeaway];
   const shots = [setup, demonstration, takeaway];
   const wideMove =
@@ -124,26 +190,7 @@ export function createChessTip(
       );
       shot.postHold = shot.duration - shot.preHold - active;
     }
-    const text = captions[i].trim();
-    if (!text) continue;
-    const caption = annotation("caption", 0);
-    shot.annotations.push({
-      ...caption,
-      end: shot.duration,
-      text,
-      y: captionY,
-      size: 56,
-      color: "#F6E6C8",
-      background: "#16191E",
-      entrance: "none",
-      exit: "none",
-      layout: {
-        ...caption.layout,
-        maxWidth: 0.65,
-        maxLines: options.layout.lowerPanel === "facecam" ? 3 : 4,
-        weight: 700,
-      },
-    });
+    setTipText(shot, captions[i].trim(), options.layout.lowerPanel);
   }
   return { shots, layout: { ...options.layout, title } };
 }

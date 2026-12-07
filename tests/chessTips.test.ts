@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { importPgn } from "../src/core/chess";
-import { createChessTip, fullTipBoard, tipCrop } from "../src/core/chessTips";
+import {
+  createChessTip,
+  fullTipBoard,
+  setTipLowerPanel,
+  setTipText,
+  tipCaption,
+  tipCrop,
+} from "../src/core/chessTips";
+import { annotation } from "../src/core/annotations";
 import { blank, projectSchema } from "../src/core/project";
 import { compileStoryboard } from "../src/core/storyboard";
 import {
@@ -104,5 +112,29 @@ describe("Chess tips", () => {
       halfX: 2.5,
       halfY: 2.5,
     });
+  });
+  it("edits legacy lesson text in place and leaves timed or manually positioned captions alone", () => {
+    const project = draft(30);
+    const shot = project.storyboard.shots[0];
+    const legacy = shot.annotations[0];
+    delete legacy.tipCaption;
+    const other = annotation("caption", 2);
+    other.y = 0.91;
+    shot.annotations.push(other);
+    setTipText(shot, "Look for a fork.", "lesson");
+    expect(tipCaption(shot)?.id).toBe(legacy.id);
+    setTipLowerPanel(project, "facecam");
+    expect(shot.annotations[0]).toMatchObject({
+      text: "Look for a fork.",
+      tipCaption: true,
+      y: 0.115,
+    });
+    expect(shot.annotations[1]).toMatchObject({ start: 2, y: 0.91 });
+    setTipLowerPanel(project, "lesson");
+    expect(legacy.y).toBe(0.736);
+    expect(
+      projectSchema.parse(project).storyboard.shots[0].annotations[0]
+        .tipCaption,
+    ).toBe(true);
   });
 });

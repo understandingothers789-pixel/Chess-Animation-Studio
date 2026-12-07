@@ -786,6 +786,18 @@ try {
   }
   assert.ok(win, "The presentation window should load its own output page.");
   await win.waitForSelector(".output", { timeout: 60000 });
+  assert.equal(await win.title(), "Chess Animation Studio — Presentation");
+  await page.evaluate(() => window.studio.presentation(true));
+  await win.waitForFunction(
+    () => Math.abs(innerWidth / innerHeight - 9 / 16) < 0.025,
+  );
+  await page.evaluate(() => window.studio.presentation(false));
+  await win.waitForFunction(() => innerWidth > innerHeight);
+  assert.equal(
+    launch.windows().filter((w) => w.url().includes("role=presentation"))
+      .length,
+    1,
+  );
   await page.waitForTimeout(500);
   assert.equal(await win.locator("button").count(), 0);
   console.log("PASS: clean presentation window has no editor controls.");

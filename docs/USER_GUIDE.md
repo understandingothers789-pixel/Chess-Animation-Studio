@@ -21,6 +21,13 @@ Extract the portable ZIP and open Chess Animation Studio.exe. The application wo
 
 The template does not import the OBS collection, browser capture, camera source, or device settings. Projects with an existing storyboard require confirmation before replacing it. Undo restores its shots, output beat markers and timed transcript.
 
+### Record a Studio tip in the V5.67 OBS collection
+
+1. In the **Aitum Vertical** canvas, duplicate **01 | Shorts - Board + Facecam** so you have a scene for the Studio layout and a scene for the live browser board.
+2. In Studio's **Make a chess tip** dialog, choose the duration and select **Leave room for an OBS facecam**. Choose **Present** to play a take live, or export the storyboard as an MP4 for a take you can replay.
+3. In the duplicate scene, add a new **Window Capture** for the clean Studio presentation window or a **Media Source** for the exported MP4. Fit the new source to the entire 1080 × 1920 vertical canvas and place it beneath the facecam. Hide the browser board and artwork in the duplicate scene since Studio supplies the board, frames, and series title. The existing facecam fits Studio's lower panel at X 164, Y 1209, W 752, H 423. Keep the OBS mic for live narration, or mute it while playing an MP4 that already includes narration.
+4. Use the V5.67 or V5.68 Lua zoom controller for the original browser capture scenes. They both target the same browser capture and crop filter, so keep one zoom controller active in OBS. For the Studio source, set the crop in each shot's **Chess tip framing** controls and fit the complete portrait source in OBS.
+
 ## Find caption and animation tools
 
 Open **Quick start** for a guided path from importing a game to checking export. It links directly to the game importer, caption tools, and move animations.

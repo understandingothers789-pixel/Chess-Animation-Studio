@@ -4,6 +4,8 @@ A desktop editor for animated chess videos. Import a PGN or FEN, shape individua
 
 [Open the source on main](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/tree/main) · [Editing guide](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/blob/main/docs/USER_GUIDE.md) · [Version history](#version-history)
 
+Use **Make a chess tip** to draft 5-, 10-, or 30-second portrait lessons. Follow the [OBS setup guide](docs/USER_GUIDE.md#record-a-studio-tip-in-the-v567-obs-collection) to keep your existing camera and mic.
+
 ## Windows downloads
 
 **[Download Chess Animation Studio 0.2.64 for Windows (x64)](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip?download=1).** [SHA-256 checksum](https://github.com/understandingothers789-pixel/Chess-Animation-Studio/releases/download/studio-v0.2.64/Chess-Animation-Studio-0.2.64-Windows-x64.zip.sha256)

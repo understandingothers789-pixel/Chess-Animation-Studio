@@ -6,9 +6,11 @@ import React, {
   type PointerEvent,
 } from "react";
 import { Chess } from "chess.js";
+import { gifFrameDuration } from "./gifTiming";
 import { FollowEffect } from "./FollowEffect";
 import { pieceImage, pieceSetFor } from "./pieces";
 import {
+  defaultSpillScale,
   defaultStyle,
   isAccentEffect,
   phaseStart,
@@ -91,7 +93,7 @@ function gifFrames(url: string) {
               canvas.height = height;
             } else context.clearRect(0, 0, width, height);
             context.drawImage(image, 0, 0, width, height);
-            time += Math.max(20, image.duration ? image.duration / 1000 : 100);
+            time += gifFrameDuration((image.duration ?? 0) / 1000);
             frames.push({ url: canvas.toDataURL(), end: time });
           } finally {
             image.close();
@@ -113,11 +115,15 @@ function TimedImage({
   time,
   loop,
   fit,
+  onLoad,
+  onError,
 }: {
   url: string;
   time: number;
   loop: boolean;
   fit: "contain" | "cover";
+  onLoad?: () => void;
+  onError?: () => void;
 }) {
   const [decoded, setDecoded] = useState<{
     url: string;
@@ -139,7 +145,14 @@ function TimedImage({
   const source =
     (frames?.find((frame) => at < frame.end) ?? frames?.at(-1))?.url ?? url;
   return (
-    <img alt="" src={source} style={{ objectFit: fit }} draggable={false} />
+    <img
+      alt=""
+      src={source}
+      style={{ objectFit: fit }}
+      draggable={false}
+      onLoad={onLoad}
+      onError={onError}
+    />
   );
 }
 
@@ -294,6 +307,71 @@ export function Board({
     travelling && motion?.preset === "Zoom"
       ? 1 + arc * motion.strength * 0.12
       : 1;
+  const assets = useMemo(
+    () => new Map(project.assets.map((asset) => [asset.id, asset.data])),
+    [project.assets],
+  );
+  const [loadedAssets, setLoadedAssets] = useState(
+    () => new Map<string, string>(),
+  );
+  useEffect(() => {
+    setLoadedAssets((previous) => {
+      const retained = new Map(
+        [...previous].filter(([id, url]) => assets.get(id) === url),
+      );
+      return retained.size === previous.size ? previous : retained;
+    });
+  }, [assets]);
+
+  const overlays =
+    animated?.overlays.flatMap((overlay) => {
+      const local =
+        time - phaseStart(animated.motion, overlay.phase) - overlay.offset;
+      const url = assets.get(overlay.asset);
+      if (!url || local < 0 || local >= overlay.duration) return [];
+      const anchor =
+        overlay.square === "start"
+          ? moving?.from
+          : overlay.square === "end"
+            ? moving?.to
+            : overlay.square;
+      const square = anchor === "board" ? undefined : anchor;
+      const opacity = overlay.fade
+        ? Math.min(
+            1,
+            local / overlay.fade,
+            (overlay.duration - local) / overlay.fade,
+          )
+        : 1;
+      const mode = square ? (overlay.mode ?? "layer") : "layer";
+      return [{ overlay, url, square, local, opacity, mode }];
+    }) ?? [];
+
+  const coveredPieces = new Map<Square, number>();
+  for (const { overlay, url, square, opacity, mode } of overlays) {
+    if (
+      square &&
+      loadedAssets.get(overlay.asset) === url &&
+      (mode === "replace" || (mode === "spill" && overlay.hidePiece))
+    ) {
+      coveredPieces.set(
+        square,
+        Math.max(opacity, coveredPieces.get(square) ?? 0),
+      );
+    }
+  }
+
+  function updateAssetLoad(id: string, url: string, loaded: boolean) {
+    if ((loadedAssets.get(id) === url) === loaded) return;
+    setLoadedAssets((previous) => {
+      if ((previous.get(id) === url) === loaded) return previous;
+      const next = new Map(previous);
+      if (loaded) next.set(id, url);
+      else next.delete(id);
+      return next;
+    });
+  }
+
   return (
     <div
       ref={boardElement}
@@ -459,6 +537,9 @@ export function Board({
                 style={{
                   left: `${(x + shiftX) * 12.5}%`,
                   top: `${(y + shiftY) * 12.5}%`,
+                  opacity: movingPiece
+                    ? 1
+                    : 1 - (coveredPieces.get(piece.square) ?? 0),
                   transform: `rotate(${rotation}deg) scale(${scale})`,
                 }}
               >
@@ -497,45 +578,36 @@ export function Board({
               />
             );
           })()}
-        {animated?.overlays.map((overlay) => {
-          const local =
-            time - phaseStart(animated.motion, overlay.phase) - overlay.offset;
-          if (local < 0 || local >= overlay.duration) return null;
-          const asset = project.assets.find((a) => a.id === overlay.asset);
-          if (!asset) return null;
-          const square =
-            overlay.square === "start"
-              ? moving?.from
-              : overlay.square === "end"
-                ? moving?.to
-                : overlay.square;
-          const full = !square || square === "board";
-          const [x, y] = full ? [0, 0] : positionOf(square as Square);
-          const opacity = overlay.fade
-            ? Math.min(
-                1,
-                local / overlay.fade,
-                (overlay.duration - local) / overlay.fade,
-              )
-            : 1;
+        {overlays.map(({ overlay, url, square, local, opacity, mode }) => {
+          const [x, y] = square ? positionOf(square) : [0, 0];
+          const size = !square
+            ? 100
+            : mode === "spill"
+              ? (12.5 * (overlay.spillScale ?? defaultSpillScale)) / 100
+              : 12.5;
+          const spillOffset = mode === "spill" ? (size - 12.5) / 2 : 0;
           return (
             <div
               className="media-overlay"
               key={overlay.id + ":" + frame.clip?.run}
               data-overlay={overlay.id}
+              data-overlay-mode={mode}
+              data-overlay-square={square}
               style={{
-                left: `${x * 12.5}%`,
-                top: `${y * 12.5}%`,
-                width: full ? "100%" : "12.5%",
-                height: full ? "100%" : "12.5%",
+                left: `${x * 12.5 - spillOffset}%`,
+                top: `${y * 12.5 - spillOffset}%`,
+                width: `${size}%`,
+                height: `${size}%`,
                 opacity,
               }}
             >
               <TimedImage
-                url={asset.data}
+                url={url}
                 time={local}
                 loop={overlay.loop}
                 fit={overlay.fit}
+                onLoad={() => updateAssetLoad(overlay.asset, url, true)}
+                onError={() => updateAssetLoad(overlay.asset, url, false)}
               />
             </div>
           );

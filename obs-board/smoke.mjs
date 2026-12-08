@@ -600,6 +600,126 @@ try {
     "Merida",
   );
 
+  await position("4k3/8/8/8/4N3/8/8/6K1 w - - 0 1");
+  await tile("e4").click();
+  await tile("f6").click();
+  await button("Marks & effects").click();
+  await expect(page.getByLabel("New meme style")).toHaveValue("replace");
+  await page
+    .getByLabel("Add overlay image")
+    .setInputFiles(path.join(source, "fork.gif"));
+  const captureBoard = reopened.locator(".board");
+  const replaceOverlay = captureBoard.locator(
+    '[data-overlay-mode="replace"][data-overlay-square="e4"]',
+  );
+  const sourcePiece = captureBoard.locator('[data-piece="e4"]');
+  await expect(replaceOverlay).toBeVisible();
+  await expect(sourcePiece).toHaveCSS("opacity", "0");
+  await expect(board.locator('[data-piece="e4"]')).toHaveCSS("opacity", "0");
+  assert.equal(await replaceOverlay.evaluate((el) => el.style.width), "12.5%");
+  await expect(replaceOverlay.locator("img")).toHaveAttribute(
+    "src",
+    /^data:image\/png/,
+  );
+  await reopened.screenshot({ path: path.join(evidence, "meme-replace.png") });
+  await page
+    .locator("summary")
+    .filter({ hasText: "Fine-tune timing and motion" })
+    .click();
+  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("460");
+  await page.getByLabel("Before hold (ms)").fill("0");
+  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("460");
+
+  await page.getByLabel("Seek selected move").fill("460");
+  await expect(replaceOverlay).toHaveCount(0);
+  await expect(sourcePiece).toHaveCSS("opacity", "1");
+  await expect(sourcePiece).toHaveClass(/moving-piece/);
+  await page.getByLabel("Seek selected move").fill("880");
+  await expect(captureBoard.locator('[data-piece="f6"]')).toHaveCSS(
+    "opacity",
+    "1",
+  );
+
+  const originalMeme = page
+    .locator(".layer-list details")
+    .filter({
+      has: page.locator("summary").filter({ hasText: /^fork\.gif/i }),
+    });
+  await originalMeme.locator("summary").click();
+  await originalMeme
+    .getByRole("button", { name: "Remove overlay", exact: true })
+    .click();
+
+  const popImage = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#e56335";
+    ctx.strokeStyle = "#17251e";
+    ctx.lineWidth = 5;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const angle = (i * Math.PI) / 12;
+      const r = i % 2 ? 36 : 74;
+      ctx.lineTo(80 + r * Math.cos(angle), 80 + r * Math.sin(angle));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fff3c9";
+    ctx.font = "bold 36px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("POP!", 80, 82);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("New meme style").selectOption("spill");
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "burst.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(popImage, "base64"),
+  });
+  const spill = captureBoard.locator(
+    '[data-overlay-mode="spill"][data-overlay-square="e4"]',
+  );
+  await expect(spill).toBeVisible();
+  await expect(sourcePiece).toHaveCSS("opacity", "1");
+  assert.equal(await spill.evaluate((node) => node.style.width), "18.125%");
+  const spillOptions = page
+    .locator(".layer-list details")
+    .filter({
+      has: page.locator("summary").filter({ hasText: /^burst\.png/i }),
+    });
+  await spillOptions.locator("summary").click();
+  await spillOptions.getByLabel("Spill size (% of square)").fill("190");
+  await spillOptions.getByLabel("Hide piece during spill").check();
+  await expect(sourcePiece).toHaveCSS("opacity", "0");
+  const overlayWidth = await spill.boundingBox();
+  const sourceWidth = await sourcePiece.boundingBox();
+  assert(overlayWidth.width > sourceWidth.width * 1.85);
+  await reopened.screenshot({ path: path.join(evidence, "meme-spill.png") });
+
+  await button("Flip board").click();
+  await expect(spill).toHaveAttribute("style", /left: 31\.875%/);
+  await expect(sourcePiece).toHaveCSS("opacity", "0");
+  const memeSave = await download(
+    "Save project",
+    "meme-placement.obsboard.json",
+  );
+  const savedMeme = JSON.parse(await readFile(memeSave, "utf8"));
+  assert.equal(savedMeme.nodes[1].overlays[0].mode, "spill");
+  assert.equal(savedMeme.nodes[1].overlays[0].spillScale, 190);
+  assert.equal(savedMeme.nodes[1].overlays[0].hidePiece, true);
+  await page.getByLabel("Open board project file").setInputFiles(memeSave);
+  await expect(page.getByRole("status")).toHaveText("Project opened.");
+  await page.evaluate(() => window.obsChessBoard.renderAt(240));
+  await expect(spill).toBeVisible();
+  await expect(sourcePiece).toHaveCSS("opacity", "0");
+  await page.evaluate(() => window.obsChessBoard.renderAt(700));
+  await expect(spill).toHaveCount(0);
+  await expect(sourcePiece).toHaveCSS("opacity", "1");
+
   await page.setViewportSize({ width: 465, height: 900 });
   assert((await sidebar.boundingBox()).y > (await board.boundingBox()).y);
   assert(
@@ -619,7 +739,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, responsive layouts.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, responsive layouts.",
   );
 } finally {
   await desktop?.close();

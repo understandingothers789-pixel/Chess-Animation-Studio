@@ -5,7 +5,7 @@ Save [obs-chess-board.html](obs-chess-board.html) to your computer and double-cl
 ## Make a short
 
 1. The editable knight fork opens on startup. Try **Reveal hint**, then **Reveal solution**. For your own puzzle, choose **Paste FEN or PGN**, paste a position and play the solution on the board. You can also open **Position editor** to place pieces yourself.
-2. Click a move and open **Marks & effects**. Right-drag between squares to draw an arrow or right-click a square to fill it. Select **Circle** to mark a square with a ring. Expand a mark or overlay to adjust its placement and timing. For a meme before the move, add a GIF and keep **Starting square** and **Before move**.
+2. Click a move and open **Marks & effects**. Right-drag between squares to draw an arrow or right-click a square to fill it. Select **Circle** to mark a square with a ring. Expand a mark or overlay to adjust its placement and timing. For a meme before the move, choose **Starting square** and **Before move**.
 3. Choose a motion and an optional follow-up. Use **Play this move** or drag the move’s timeline to inspect a frame. **Fine-tune timing and motion** includes the before and after holds for leaving room to narrate. A mark assigned to **On landing** or **After move** gets a brief display window even when the after hold is zero.
 4. Click **Open capture view**, then step or play from the editor. The capture window follows the editor, including appearance, hints, playback and pauses. If the browser blocks the popup, use **Board only** in a regular browser window and press Esc to return to editing.
 5. **Save project** stores all authored variations and visuals, including the local media. To revisit a branch, select its parent position and choose the continuation under **Variations**.
@@ -14,7 +14,17 @@ After you paste a PGN, click any move in the numbered White and Black columns. T
 
 ## Reaction GIFs and effects
 
-Choose a move, open **Marks & effects**, then click **Reaction GIFs → Browse reaction GIFs**. The eight built-in reactions include **Oh no, my queen**, **Brilliant !!**, **Holy hell**, **Facepalm**, **Find the move**, **Good game**, **Checkmate** and **Flagged**. Hover a tile for a quick look and click it to place and preview the GIF. The queen and puzzle prompts fill the starting square and lengthen short before-move holds to 0.7 seconds. The others start on landing. Expand the overlay to adjust placement, phase, delay, length and fade. Use **Add overlay image** for your own GIFs.
+Choose a move, open **Marks & effects**, then click **Reaction GIFs → Browse reaction GIFs**. The eight built-in reactions include **Oh no, my queen**, **Brilliant !!**, **Holy hell**, **Facepalm**, **Find the move**, **Good game**, **Checkmate** and **Flagged**. Hover a tile for a quick look and click it to place and preview the GIF. The queen and puzzle prompts fill the starting square and lengthen short before-move holds to 0.7 seconds. The others start on landing. Expand the overlay to adjust placement, phase, delay, length and fade. Use **Add overlay image** for your own GIFs and still images.
+
+### Choose how a meme sits on a square
+
+Select a move and open **Marks & effects → Reaction GIFs**. Choose **New meme style** before adding a local image or GIF. Open an existing overlay to change its **Square style**.
+
+- **Replace piece** clips the artwork to one square and hides the piece while the meme plays. The piece returns when the overlay ends.
+- **Spill past square** extends the artwork into neighboring squares. Adjust **Spill size** from 100% to 225% and use **Hide piece during spill** if you want the graphic to replace the piece. Transparent GIFs and PNGs let the board show through around the artwork.
+- **Layer on top** keeps the original square overlay behavior. Existing saved overlays still open with their original placement.
+
+New GIF uploads play one cycle by default, up to 12 seconds. A before-move square meme extends the hold if it needs more time to finish. Click **Play this move** to watch the whole sequence. The board’s outer edge crops any spillover. GIFs have no audio, so use OBS for sound effects.
 
 **Ghost trail** is a main motion that leaves fading copies of the travelling piece. **Board ripple**, **Impact streaks**, **Target lock**, **Capture sparks**, **Spotlight** and **Confetti** are follow-ups that you can combine with any motion. Choose one to preview it on the board. Adjust color, spread, intensity, delay and duration under **Fine-tune timing and motion**.
 

@@ -48,6 +48,9 @@ const overlaySchema = z.object({
   fade: ms,
   loop: z.boolean(),
   fit: z.enum(["cover", "contain"]),
+  mode: z.enum(["layer", "replace", "spill"]).optional(),
+  spillScale: z.number().int().min(100).max(225).optional(),
+  hidePiece: z.boolean().optional(),
 });
 export const presetNames = [
   "Slide",
@@ -462,6 +465,7 @@ export function openProject(text: string): Project {
     }
     if (node.overlays.some((overlay) => !assets.has(overlay.asset)))
       throw Error("An overlay is missing its local image.");
+    fitMemeHold(node);
     known.set(node.id, node);
   }
   if (
@@ -505,6 +509,35 @@ export async function readAsset(file: File): Promise<Asset> {
     name: file.name.slice(0, 180),
     data,
   });
+}
+
+export const overlayModeLabels = {
+  layer: "Layer on top",
+  replace: "Replace piece",
+  spill: "Spill past square",
+} as const;
+export const defaultSpillScale = 145;
+
+export function minimumMemeHold(node: Node) {
+  let minimum = 0;
+  for (const overlay of node.overlays) {
+    if (
+      overlay.square !== "board" &&
+      overlay.phase === "Before move" &&
+      (overlay.mode === "replace" || overlay.mode === "spill")
+    )
+      minimum = Math.max(minimum, overlay.offset + overlay.duration);
+  }
+  return minimum;
+}
+
+export function fitMemeHold(node: Node) {
+  const minimum = minimumMemeHold(node);
+  if (minimum > 12000)
+    throw Error(
+      "A before-move meme must finish within 12 seconds. Shorten its offset or duration.",
+    );
+  node.motion.before = Math.max(node.motion.before, minimum);
 }
 
 export function overlayPlacementLabel(square: Overlay["square"]) {

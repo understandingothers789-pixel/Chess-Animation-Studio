@@ -92,6 +92,7 @@ function example() {
       duration: 440,
       fade: 60,
       fit: "cover",
+      mode: "replace",
       loop: false,
     },
   ];
@@ -597,6 +598,7 @@ function Editor() {
     });
   }
   function seekMove(local: number) {
+    if (projectRef.current.selected !== node.id) return;
     // Effects can change the clip length and seek to their first frame in one click.
     const latestClip =
       projectRef.current === project

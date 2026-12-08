@@ -1,9 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
+import { defaultMemeDuration, memeDuration } from "./gifTiming";
 import { ReactionPicker, type Reaction } from "./ReactionPicker";
 import {
   accentEffects,
   addOverlay,
   clipDuration,
+  defaultSpillScale,
+  fitMemeHold,
+  minimumMemeHold,
+  overlayModeLabels,
   isAccentEffect,
   overlayPlacementLabel,
   followNames,
@@ -49,6 +54,7 @@ export function Inspector({
   setTool: (tool: "move" | Mark["kind"]) => void;
 }) {
   const motion = node.motion;
+  const [uploadMode, setUploadMode] = useState<"replace" | "spill">("replace");
   const change = <K extends keyof Motion>(key: K, value: Motion[K]) =>
     editNode((draft) => {
       draft.motion[key] = value;
@@ -102,7 +108,7 @@ export function Inspector({
   }
   function addReaction(reaction: Reaction) {
     let preview: number | undefined;
-    const duration = 700;
+    const duration = defaultMemeDuration;
     editNode((step, draft) => {
       addOverlay(
         step,
@@ -120,10 +126,10 @@ export function Inspector({
           fade: 65,
           fit: "cover",
           loop: false,
+          mode: "replace",
         },
       );
-      if (reaction.phase === "Before move")
-        step.motion.before = Math.max(step.motion.before, duration);
+      fitMemeHold(step);
       preview = phaseStart(step.motion, reaction.phase) + 230;
     });
     if (preview !== undefined) seek(preview);
@@ -133,9 +139,12 @@ export function Inspector({
       Object.assign(draft.marks.find((item) => item.id === id)!, values),
     );
   const changeOverlay = (id: string, values: Partial<Overlay>) =>
-    editNode((draft) =>
-      Object.assign(draft.overlays.find((item) => item.id === id)!, values),
-    );
+    editNode((draft) => {
+      const overlay = draft.overlays.find((item) => item.id === id);
+      if (!overlay) return;
+      Object.assign(overlay, values);
+      fitMemeHold(draft);
+    });
   const numeric = (
     key: keyof Motion,
     label: string,
@@ -391,7 +400,13 @@ export function Inspector({
             <details className="precision">
               <summary>Fine-tune timing and motion</summary>
               <div className="fields">
-                {numeric("before", "Before hold (ms)", 0, 12000, 10)}
+                {numeric(
+                  "before",
+                  "Before hold (ms)",
+                  minimumMemeHold(node),
+                  12000,
+                  10,
+                )}
                 {numeric("travel", "Travel duration (ms)", 50, 12000, 10)}
                 {numeric("after", "After hold (ms)", 0, 12000, 10)}
                 <label>
@@ -469,34 +484,61 @@ export function Inspector({
           <section className="card" id="reaction-gifs">
             <h2>GIF and image overlays</h2>
             <ReactionPicker key={node.id} add={addReaction} />
-            <label className="file-control">
-              Add overlay image
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (!file) return;
-                  try {
-                    const asset = await readAsset(file);
-                    editNode((step, draft) => {
-                      addOverlay(step, draft, asset, {
-                        square: "start",
-                        phase: "Before move",
-                        offset: 0,
-                        duration: Math.max(100, step.motion.before),
-                        fade: 0,
-                        fit: "cover",
-                        loop: true,
-                      });
-                    });
-                  } catch (error) {
-                    report((error as Error).message);
+            <div className="meme-upload">
+              <label>
+                New meme style
+                <select
+                  value={uploadMode}
+                  onChange={(e) =>
+                    setUploadMode(
+                      e.target.value === "spill" ? "spill" : "replace",
+                    )
                   }
-                }}
-              />
-            </label>
+                >
+                  <option value="replace">Replace piece</option>
+                  <option value="spill">Spill past square</option>
+                </select>
+              </label>
+              <label className="file-control">
+                Add overlay image
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
+                    try {
+                      const asset = await readAsset(file);
+                      const duration = memeDuration(asset.data);
+                      let added = false;
+                      editNode((step, draft) => {
+                        addOverlay(step, draft, asset, {
+                          square: "start",
+                          phase: "Before move",
+                          offset: 0,
+                          duration,
+                          fade: 0,
+                          fit: uploadMode === "spill" ? "contain" : "cover",
+                          loop: false,
+                          mode: uploadMode,
+                        });
+                        fitMemeHold(step);
+                        added = true;
+                      });
+                      if (added) seek(Math.min(230, Math.round(duration / 2)));
+                    } catch (error) {
+                      report((error as Error).message);
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <p className="small muted">
+              {uploadMode === "spill"
+                ? "Artwork can extend over neighboring squares. Transparent GIFs and PNGs keep the board visible around the artwork."
+                : "The meme fills the starting square and hides the piece while it plays."}
+            </p>
             <div className="layer-list">
               {node.overlays.map((overlay) => (
                 <details key={overlay.id}>
@@ -505,6 +547,8 @@ export function Inspector({
                       ?.name ?? "Overlay"}
                     <small>
                       {overlay.phase} · {overlayPlacementLabel(overlay.square)}
+                      {overlay.square !== "board" &&
+                        ` · ${overlayModeLabels[overlay.mode ?? "layer"]}`}
                     </small>
                   </summary>
                   <div className="fields">
@@ -526,6 +570,70 @@ export function Inspector({
                         ))}
                       </select>
                     </label>
+                    {overlay.square !== "board" && (
+                      <label>
+                        Square style
+                        <select
+                          value={overlay.mode ?? "layer"}
+                          onChange={(e) => {
+                            const mode = e.target.value as NonNullable<
+                              Overlay["mode"]
+                            >;
+                            changeOverlay(overlay.id, {
+                              mode,
+                              fit:
+                                mode === "spill"
+                                  ? "contain"
+                                  : mode === "replace"
+                                    ? "cover"
+                                    : overlay.fit,
+                            });
+                          }}
+                        >
+                          {Object.entries(overlayModeLabels).map(
+                            ([mode, label]) => (
+                              <option key={mode} value={mode}>
+                                {label}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                    )}
+                    {overlay.square !== "board" && overlay.mode === "spill" && (
+                      <>
+                        <label>
+                          Spill size (% of square)
+                          <input
+                            type="range"
+                            min="100"
+                            max="225"
+                            step="5"
+                            value={overlay.spillScale ?? defaultSpillScale}
+                            onChange={(e) =>
+                              changeOverlay(overlay.id, {
+                                spillScale: e.target.valueAsNumber,
+                              })
+                            }
+                          />
+                          <output>
+                            {overlay.spillScale ?? defaultSpillScale}%
+                          </output>
+                        </label>
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={overlay.hidePiece ?? false}
+                            onChange={(e) =>
+                              changeOverlay(overlay.id, {
+                                hidePiece: e.target.checked,
+                              })
+                            }
+                          />
+                          Hide piece during spill
+                        </label>
+                      </>
+                    )}
                     <label>
                       Overlay phase
                       <select

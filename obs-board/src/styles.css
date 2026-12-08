@@ -692,3 +692,13 @@ dialog > * + * {
     justify-self: start;
   }
 }
+
+.meme-upload {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.meme-upload label {
+  min-width: 0;
+}

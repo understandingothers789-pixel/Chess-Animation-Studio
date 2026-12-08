@@ -1,4 +1,10 @@
-import { Chess, DEFAULT_POSITION, SQUARES, type Square } from "chess.js";
+import {
+  Chess,
+  DEFAULT_POSITION,
+  SQUARES,
+  type Move,
+  type Square,
+} from "chess.js";
 import { z } from "zod";
 
 export const phases = [
@@ -315,9 +321,10 @@ export function newFromPgn(pgn: string) {
   );
   if (history.length > 999) throw Error("Import up to 999 half-moves.");
   for (const move of history) {
-    appendMove(project, project.line, moveInput.parse(move));
+    const node = moveNode(project.line, move);
+    project.nodes.push(node);
+    project.line = node.id;
   }
-  project.selected = project.root;
   return project;
 }
 
@@ -332,22 +339,26 @@ export function appendMove(p: Project, parent: string, input: MoveInput) {
   if (existing) return existing;
   if (p.nodes.length >= 1000)
     throw Error("This project has reached its 1,000-position limit.");
-  const node: Node = {
-    id: newId(),
-    parent,
-    fen: game.fen(),
-    san: played.san,
-    move: moveInput.parse(played),
-    marks: [],
-    overlays: [],
-    motion: newMotion(),
-  };
+  const node = moveNode(parent, played);
   p.nodes.push(node);
   p.line = node.id;
   return node;
 }
 
-export function pathTo(p: Project, leaf = p.line) {
+function moveNode(parent: string, move: Move): Node {
+  return {
+    id: newId(),
+    parent,
+    fen: move.after,
+    san: move.san,
+    move: moveInput.parse(move),
+    marks: [],
+    overlays: [],
+    motion: newMotion(),
+  };
+}
+
+export function pathTo(p: Pick<Project, "nodes" | "line">, leaf = p.line) {
   const lookup = new Map(p.nodes.map((node) => [node.id, node]));
   const result: Node[] = [];
   for (
@@ -355,8 +366,8 @@ export function pathTo(p: Project, leaf = p.line) {
     node;
     node = node.parent ? lookup.get(node.parent) : undefined
   )
-    result.unshift(node);
-  return result;
+    result.push(node);
+  return result.reverse();
 }
 
 export function continuation(p: Project, nodeId: string) {
@@ -386,7 +397,13 @@ export function phaseStart(motion: Motion, phase: Phase) {
 
 export function clipDuration(node: Node) {
   const landing = phaseStart(node.motion, "On landing");
+  const after = phaseStart(node.motion, "After move");
   return Math.max(
+    node.marks.some((mark) => mark.phase === "After move")
+      ? after + 100
+      : node.marks.some((mark) => mark.phase === "On landing")
+        ? after
+        : 0,
     landing + node.motion.after,
     node.motion.follow === "None"
       ? 0
@@ -424,11 +441,9 @@ export function openProject(text: string): Project {
   if (assets.size !== project.assets.length)
     throw Error("Duplicate media IDs.");
   for (const asset of project.assets) {
-    const [header, encoded] = asset.data.split(",", 2);
-    if (
-      !encoded ||
-      !validImage(header.slice(5, -7), atob(encoded.slice(0, 32)))
-    )
+    const comma = asset.data.indexOf(",");
+    const header = atob(asset.data.slice(comma + 1, comma + 33));
+    if (imageType(header) !== asset.data.slice(5, comma - 7))
       throw Error("A project asset has an invalid image header.");
   }
   for (const node of project.nodes) {
@@ -460,13 +475,12 @@ export function openProject(text: string): Project {
   return project;
 }
 
-function validImage(type: string, header: string) {
-  if (type === "image/png") return header.startsWith("\x89PNG\r\n\x1a\n");
-  if (type === "image/jpeg") return header.startsWith("\xff\xd8\xff");
-  if (type === "image/gif") return /^GIF8[79]a/.test(header);
-  if (type === "image/webp")
-    return header.startsWith("RIFF") && header.slice(8, 12) === "WEBP";
-  return false;
+function imageType(header: string) {
+  if (header.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (header.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (/^GIF8[79]a/.test(header)) return "image/gif";
+  if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP")
+    return "image/webp";
 }
 
 export async function readAsset(file: File): Promise<Asset> {
@@ -474,11 +488,15 @@ export async function readAsset(file: File): Promise<Asset> {
   const header = String.fromCharCode(
     ...new Uint8Array(await file.slice(0, 16).arrayBuffer()),
   );
-  if (!validImage(file.type, header))
+  const mime = imageType(header);
+  if (!mime)
     throw Error("Choose a PNG, JPEG, WebP, or GIF image with a valid header.");
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
+    reader.onload = () => {
+      const url = String(reader.result);
+      resolve(`data:${mime};base64,${url.slice(url.indexOf(",") + 1)}`);
+    };
     reader.onerror = () => reject(Error("Could not read the local image."));
     reader.readAsDataURL(file);
   });

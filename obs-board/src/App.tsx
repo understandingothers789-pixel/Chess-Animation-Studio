@@ -1,4 +1,5 @@
 import React, {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -46,10 +47,18 @@ type Transport = {
   at: number;
   epoch: number | null;
   run: number;
+  clipId?: string;
 };
 type Display = { project: Project; transport: Transport | null; hint: boolean };
-type PositionInfo = { display: Display; session: string };
-type CaptureWindow = { window: Window; session: string; ready: boolean };
+type CaptureUpdate = Pick<Display, "transport" | "hint"> & {
+  project: { snapshot: Project } | { changes: Partial<Project> };
+};
+type CaptureWindow = {
+  window: Window;
+  session: string;
+  ready: boolean;
+  lastProject?: Project;
+};
 
 function example() {
   const p = newFromPgn(
@@ -97,10 +106,11 @@ function timed(transport: Transport, now = Date.now()) {
   );
 }
 
-function useDisplay(display: Display | null) {
-  const p = display?.project;
+function useDisplay(
+  display: Display | null,
+  clips: ReturnType<typeof timeline>,
+) {
   const playback = display?.transport;
-  const clips = useMemo(() => (p ? timeline(pathTo(p)) : []), [p]);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!playback || playback.epoch === null) return;
@@ -115,18 +125,23 @@ function useDisplay(display: Display | null) {
     return () => cancelAnimationFrame(frame);
   }, [playback]);
   const at = playback ? timed(playback, now) : 0;
-  const clip =
-    playback &&
-    (clips.find((item) => at >= item.start && at < item.end) ??
-      (at >= (clips.at(-1)?.end ?? Infinity) ? clips.at(-1) : undefined));
-  // Preserve the selected move's final frame when auditioning one clip.
-  const finalClip =
-    playback && at === playback.to && playback.from < playback.to
-      ? clips.find((item) => item.end === playback.to)
-      : undefined;
-  const active = finalClip || clip;
+
+  // At an audition's last instant, render the completed move at a shared boundary.
+  const includeEnd =
+    playback && at === playback.to && playback.from < playback.to;
+  let first = 0;
+  let last = clips.length;
+  while (first < last) {
+    const middle = (first + last) >>> 1;
+    const end = clips[middle].end;
+    if (end < at || (end === at && !includeEnd)) first = middle + 1;
+    else last = middle;
+  }
+  const active = playback
+    ? clips[Math.min(first, clips.length - 1)]
+    : undefined;
   const frame: Frame = {
-    selected: p?.selected ?? "",
+    selected: display?.project.selected ?? "",
     hint: display?.hint && !active,
   };
   if (active && playback)
@@ -144,7 +159,12 @@ function useDisplay(display: Display | null) {
 
 function Capture({ session }: { session: string }) {
   const [display, setDisplay] = useState<Display | null>(null);
-  const { frame, at, playing } = useDisplay(display);
+  const project = display?.project;
+  const clips = useMemo(
+    () => (project ? timeline(pathTo(project)) : []),
+    [project?.nodes, project?.line],
+  );
+  const { frame, at, playing } = useDisplay(display, clips);
   useEffect(() => {
     document.title = "OBS Chess Board — Capture";
     document.body.classList.add("capture");
@@ -155,7 +175,18 @@ function Capture({ session }: { session: string }) {
         event.data?.session !== session
       )
         return;
-      setDisplay((event.data as PositionInfo).display);
+      const update = event.data.update as CaptureUpdate | undefined;
+      if (!update) return;
+      const { project, ...state } = update;
+      setDisplay((previous) => {
+        if ("snapshot" in project)
+          return { ...state, project: project.snapshot };
+        if (!previous) return previous;
+        const next = Object.keys(project.changes).length
+          ? { ...previous.project, ...project.changes }
+          : previous.project;
+        return { ...state, project: next };
+      });
     };
     window.addEventListener("message", receiver);
     window.opener?.postMessage({ type: "obs-board-ready", session }, "*");
@@ -290,7 +321,7 @@ function Editor() {
   );
   const displayRef = useRef(display);
   displayRef.current = display;
-  const { frame, at, playing } = useDisplay(display);
+  const { frame, at, playing } = useDisplay(display, clips);
   const clip = clips.find((value) => value.node.id === node.id);
   const moveGame = useMemo(() => new Chess(node.fen), [node.fen]);
   const legal = selected
@@ -299,15 +330,27 @@ function Editor() {
 
   const send = () => {
     const target = capture.current;
-    if (target?.ready && !target.window.closed)
-      target.window.postMessage(
-        {
-          type: "obs-board-state",
-          session: target.session,
-          display: displayRef.current,
-        },
-        "*",
-      );
+    if (!target?.ready || target.window.closed) return;
+    const { project, transport, hint } = displayRef.current;
+    const previous = target.lastProject;
+    const update: CaptureUpdate = {
+      transport,
+      hint,
+      project: previous
+        ? {
+            changes: Object.fromEntries(
+              Object.entries(project).filter(
+                ([key, value]) => value !== previous[key as keyof Project],
+              ),
+            ),
+          }
+        : { snapshot: project },
+    };
+    target.window.postMessage(
+      { type: "obs-board-state", session: target.session, update },
+      "*",
+    );
+    target.lastProject = project;
   };
   useEffect(send, [display]);
   useEffect(() => {
@@ -321,6 +364,7 @@ function Editor() {
         return;
       if (event.data.type === "obs-board-ready") {
         target.ready = true;
+        delete target.lastProject;
         setConnected(true);
         send();
       } else if (target.ready && event.data.type === "obs-board-step") {
@@ -375,11 +419,67 @@ function Editor() {
   function edit(change: (draft: Project) => void) {
     try {
       const previous = projectRef.current;
-      const draft = structuredClone(previous);
+      const { nodes, assets, ...details } = previous;
+      // Assets are immutable. Only editNode clones an existing move before changing it.
+      const draft = {
+        ...structuredClone(details),
+        nodes: [...nodes],
+        assets: [...assets],
+      };
       change(draft);
-      if (JSON.stringify(draft) === JSON.stringify(previous)) return;
+      const { nodes: nextNodes, assets: nextAssets, ...nextDetails } = draft;
+      if (
+        nextNodes.length === nodes.length &&
+        nextNodes.every((node, i) => nodes[i] === node)
+      )
+        draft.nodes = nodes;
+      if (
+        nextAssets.length === assets.length &&
+        nextAssets.every((asset, i) => assets[i] === asset)
+      )
+        draft.assets = assets;
+      if (
+        draft.nodes === nodes &&
+        draft.assets === assets &&
+        JSON.stringify(nextDetails) === JSON.stringify(details)
+      )
+        return;
       setPast((items) => [...items.slice(-49), previous]);
       setFuture([]);
+      if (
+        transport &&
+        draft.nodes !== nodes &&
+        (draft.line !== previous.line ||
+          draft.nodes.some(
+            (node, i) =>
+              node !== nodes[i] &&
+              (!nodes[i] || clipDuration(node) !== clipDuration(nodes[i])),
+          ))
+      ) {
+        const updated = timeline(pathTo(draft));
+        setTransport((current) => {
+          if (!current || !updated.length) return null;
+          const currentClip = current.clipId
+            ? updated.find((clip) => clip.node.id === current.clipId)
+            : undefined;
+          if (current.clipId && !currentClip) return null;
+          const from = currentClip?.start ?? 0;
+          const to = currentClip?.end ?? updated.at(-1)!.end;
+          if (current.from === from && current.to === to) return current;
+          const now = Date.now();
+          const previousTime = timed(current, now);
+          const at = Math.min(to, from + previousTime - current.from);
+          const wasPlaying =
+            current.epoch !== null && previousTime < current.to;
+          return {
+            ...current,
+            from,
+            to,
+            at,
+            epoch: wasPlaying && at < to ? now : null,
+          };
+        });
+      }
       set(draft);
       setDirty(true);
       setError("");
@@ -390,8 +490,14 @@ function Editor() {
   function editNode(change: (step: Node, draft: Project) => void) {
     const target = node.id;
     edit((draft) => {
-      const step = draft.nodes.find((item) => item.id === target);
-      if (step) change(step, draft);
+      const index = draft.nodes.findIndex((item) => item.id === target);
+      if (index < 0) return;
+      const previous = draft.nodes[index];
+      const step = structuredClone(previous);
+      draft.nodes[index] = step;
+      change(step, draft);
+      if (JSON.stringify(step) === JSON.stringify(previous))
+        draft.nodes[index] = previous;
     });
   }
   function reset(next: Project, name: string, keepAppearance = false) {
@@ -439,23 +545,26 @@ function Editor() {
     setTransport(null);
     setSelected(null);
   }
-  function select(id: string) {
-    const current = projectRef.current;
-    const currentLine =
-      current.line === project.line && current.nodes === project.nodes
-        ? line
-        : pathTo(current);
-    set({
-      ...current,
-      selected: id,
-      line: currentLine.some((item) => item.id === id)
-        ? current.line
-        : continuation(current, id),
-    });
-    setTransport(null);
-    setSelected(null);
-    setHint(false);
-  }
+  const select = useCallback(
+    (id: string) => {
+      const current = projectRef.current;
+      const currentLine =
+        current.line === line.at(-1)?.id && current.nodes === project.nodes
+          ? line
+          : pathTo(current);
+      set({
+        ...current,
+        selected: id,
+        line: currentLine.some((item) => item.id === id)
+          ? current.line
+          : continuation(current, id),
+      });
+      setTransport(null);
+      setSelected(null);
+      setHint(false);
+    },
+    [line, project.nodes],
+  );
   function step(direction: -1 | 1) {
     const current = projectRef.current;
     const currentLine =
@@ -474,16 +583,17 @@ function Editor() {
       ];
     if (next.id !== shown || transport) select(next.id);
   }
-  function play(from = 0, to = total, pause = false) {
+  function play(audition?: (typeof clips)[number]) {
     if (!total) return;
     setSelected(null);
     setHint(false);
     setTransport({
-      from,
-      to,
-      at: from,
-      epoch: pause ? null : Date.now(),
+      from: audition?.start ?? 0,
+      to: audition?.end ?? total,
+      at: audition?.start ?? 0,
+      epoch: Date.now(),
       run: ++run.current,
+      clipId: audition?.node.id,
     });
   }
   function seekMove(local: number) {
@@ -502,6 +612,7 @@ function Editor() {
       at: Math.max(start, Math.min(end, start + local)),
       epoch: null,
       run: transport?.run ?? ++run.current,
+      clipId: latestClip.node.id,
     });
   }
   function toggle() {
@@ -576,7 +687,10 @@ function Editor() {
       editNode((step) => {
         const existing = step.marks.findIndex(
           (item) =>
-            item.kind === markType && item.from === from && item.to === target,
+            item.phase === "Position" &&
+            item.kind === markType &&
+            item.from === from &&
+            item.to === target,
         );
         if (existing >= 0) step.marks.splice(existing, 1);
         else if (step.marks.length < 100)
@@ -839,9 +953,7 @@ function Editor() {
                 <h2>
                   {node.san} <small>· {node.motion.preset}</small>
                 </h2>
-                <button onClick={() => play(clip.start, clip.end)}>
-                  Play this move
-                </button>
+                <button onClick={() => play(clip)}>Play this move</button>
               </div>
               <div className="phase-row">
                 {phases.map((phase) => (

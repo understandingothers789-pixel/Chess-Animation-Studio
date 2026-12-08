@@ -56,56 +56,55 @@ const decoder = (
 ).ImageDecoder;
 
 function gifFrames(url: string) {
-  if (!decodedImages.has(url)) {
-    decodedImages.set(
-      url,
-      (async () => {
-        if (!decoder) return [];
-        const binary = atob(url.split(",", 2)[1]);
-        const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
-        const reader = new decoder({ data: bytes.buffer, type: "image/gif" });
-        try {
-          await reader.tracks.ready;
-          const count = reader.tracks.selectedTrack?.frameCount ?? 0;
-          if (count > 150) return [];
-          const frames: DecodedFrame[] = [];
-          const canvas = document.createElement("canvas");
-          const context = canvas.getContext("2d")!;
-          let time = 0;
-          for (let i = 0; i < count; i++) {
-            const { image } = await reader.decode({ frameIndex: i });
-            try {
-              const scale = Math.min(
-                1,
-                384 / Math.max(image.displayWidth, image.displayHeight),
-              );
-              canvas.width = Math.max(
-                1,
-                Math.round(image.displayWidth * scale),
-              );
-              canvas.height = Math.max(
-                1,
-                Math.round(image.displayHeight * scale),
-              );
-              context.drawImage(image, 0, 0, canvas.width, canvas.height);
-              time += Math.max(
-                20,
-                image.duration ? image.duration / 1000 : 100,
-              );
-              frames.push({ url: canvas.toDataURL(), end: time });
-            } finally {
-              image.close();
-            }
-          }
-          return frames;
-        } finally {
-          reader.close();
-        }
-      })().catch(() => []),
-    );
-    if (decodedImages.size > 6)
-      decodedImages.delete(decodedImages.keys().next().value!);
+  const cached = decodedImages.get(url);
+  if (cached) {
+    decodedImages.delete(url);
+    decodedImages.set(url, cached);
+    return cached;
   }
+  decodedImages.set(
+    url,
+    (async () => {
+      if (!decoder) return [];
+      const binary = atob(url.split(",", 2)[1]);
+      const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
+      const reader = new decoder({ data: bytes.buffer, type: "image/gif" });
+      try {
+        await reader.tracks.ready;
+        const count = reader.tracks.selectedTrack?.frameCount ?? 0;
+        if (count > 150) return [];
+        const frames: DecodedFrame[] = [];
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d")!;
+        let time = 0;
+        for (let i = 0; i < count; i++) {
+          const { image } = await reader.decode({ frameIndex: i });
+          try {
+            const scale = Math.min(
+              1,
+              384 / Math.max(image.displayWidth, image.displayHeight),
+            );
+            const width = Math.max(1, Math.round(image.displayWidth * scale));
+            const height = Math.max(1, Math.round(image.displayHeight * scale));
+            if (canvas.width !== width || canvas.height !== height) {
+              canvas.width = width;
+              canvas.height = height;
+            } else context.clearRect(0, 0, width, height);
+            context.drawImage(image, 0, 0, width, height);
+            time += Math.max(20, image.duration ? image.duration / 1000 : 100);
+            frames.push({ url: canvas.toDataURL(), end: time });
+          } finally {
+            image.close();
+          }
+        }
+        return frames;
+      } finally {
+        reader.close();
+      }
+    })().catch(() => []),
+  );
+  if (decodedImages.size > 6)
+    decodedImages.delete(decodedImages.keys().next().value!);
   return decodedImages.get(url)!;
 }
 
@@ -120,21 +119,25 @@ function TimedImage({
   loop: boolean;
   fit: "contain" | "cover";
 }) {
-  const [frames, setFrames] = useState<DecodedFrame[]>([]);
+  const [decoded, setDecoded] = useState<{
+    url: string;
+    frames: DecodedFrame[];
+  }>();
+  const frames = decoded?.url === url ? decoded.frames : undefined;
   useEffect(() => {
     if (!url.startsWith("data:image/gif")) return;
     let live = true;
     void gifFrames(url).then((result) => {
-      if (live) setFrames(result);
+      if (live) setDecoded({ url, frames: result });
     });
     return () => {
       live = false;
     };
   }, [url]);
-  const end = frames.at(-1)?.end ?? 0;
+  const end = frames?.at(-1)?.end ?? 0;
   const at = end && loop ? time % end : time;
   const source =
-    (frames.find((frame) => at < frame.end) ?? frames.at(-1))?.url ?? url;
+    (frames?.find((frame) => at < frame.end) ?? frames?.at(-1))?.url ?? url;
   return (
     <img alt="" src={source} style={{ objectFit: fit }} draggable={false} />
   );
@@ -203,7 +206,7 @@ export function Board({
           ? 0
           : time < landing
             ? 1
-            : time < landing + 100
+            : time < phaseStart(motion, "After move")
               ? 2
               : 3
       ]

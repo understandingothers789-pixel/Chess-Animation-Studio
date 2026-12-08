@@ -83,6 +83,15 @@ async function position(fen) {
   await page.getByLabel("Position or game text").fill(fen);
   await button("Load position or game").click();
 }
+async function rightArrow(start, end) {
+  await board.scrollIntoViewIfNeeded();
+  const from = await tile(start).boundingBox();
+  const to = await tile(end).boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
+  await page.mouse.up({ button: "right" });
+}
 async function download(name, filename) {
   const destination = path.join(evidence, filename);
   if (nativeDownload) {
@@ -177,9 +186,11 @@ try {
   assert.equal(await stage.getAttribute("data-time-ms"), pausedAt);
   await button("Stop").click();
 
-  await page
-    .getByLabel("Add overlay image")
-    .setInputFiles(path.join(source, "fork.gif"));
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "fork.gif",
+    mimeType: "",
+    buffer: await readFile(path.join(source, "fork.gif")),
+  });
   const newOverlay = page.locator(".layer-list details").filter({
     has: page.locator("summary").filter({ hasText: /^fork\.gif/i }),
   });
@@ -195,20 +206,59 @@ try {
       .update((await overlay.getAttribute("src")) ?? "")
       .digest("hex");
   const laterGif = await frameHash();
+  await popup.evaluate(() => {
+    window.lastSeekMessage = null;
+    const listener = (event) => {
+      if (
+        event.data?.type !== "obs-board-state" ||
+        event.data.update?.transport?.at !== 90
+      )
+        return;
+      window.removeEventListener("message", listener);
+      window.lastSeekMessage = {
+        changes: Object.keys(event.data.update.project.changes ?? {}),
+        snapshot: !!event.data.update.project.snapshot,
+        bytes: JSON.stringify(event.data).length,
+      };
+    };
+    window.addEventListener("message", listener);
+  });
   await page.getByLabel("Seek selected move").fill("90");
   await expect.poll(frameHash).not.toBe(laterGif);
+  await expect
+    .poll(() => popup.evaluate(() => window.lastSeekMessage?.bytes ?? 0))
+    .toBeGreaterThan(0);
+  const seekMessage = await popup.evaluate(() => window.lastSeekMessage);
+  assert.deepEqual(seekMessage.changes, []);
+  assert.equal(seekMessage.snapshot, false);
+  assert(seekMessage.bytes < 500);
   await page.getByLabel("Seek selected move").fill("220");
   await expect.poll(frameHash).toBe(laterGif);
   await popup.screenshot({ path: path.join(evidence, "capture-overlay.png") });
   await button("Stop").click();
 
-  await board.scrollIntoViewIfNeeded();
-  const from = await tile("f6").boundingBox(),
-    to = await tile("e8").boundingBox();
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down({ button: "right" });
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
-  await page.mouse.up({ button: "right" });
+  await page.getByLabel("Seek selected move").fill("3700");
+  await page.getByLabel("After hold (ms)").fill("0");
+  await expect(popup.locator(".capture-stage")).toHaveAttribute(
+    "data-time-ms",
+    "3100",
+  );
+  await expect(popup.locator(".board")).toHaveAttribute(
+    "data-fen",
+    /4q1k1\/5p1p\/5N2/,
+  );
+  await button("Stop").click();
+
+  // The sample already has a timed h5–f6 arrow. A board gesture adds a position mark separately.
+  await rightArrow("h5", "f6");
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  await page.getByLabel("Seek selected move").fill("300");
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  await button("Stop").click();
+  await rightArrow("h5", "f6");
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(0);
+
+  await rightArrow("f6", "e8");
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
   await button("Undo").click();
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(0);
@@ -218,6 +268,16 @@ try {
   const saveAs = await download("Save project", "roundtrip.obsboard.json");
   const savedProject = JSON.parse(await readFile(saveAs, "utf8"));
   assert.equal(savedProject.nodes[1].overlays.length, 2);
+  assert(
+    savedProject.nodes[1].marks.some(
+      (mark) => mark.phase === "Before move" && mark.from === "h5",
+    ),
+  );
+  assert(
+    savedProject.assets.every((asset) =>
+      asset.data.startsWith("data:image/gif;base64,"),
+    ),
+  );
 
   await position("4q1k1/5p1p/8/7N/8/8/5PPP/6K1 w - - 0 1");
   await button("Moves & puzzle").click();
@@ -500,6 +560,34 @@ try {
   );
   await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: path.join(evidence, "pgn-navigation.png") });
+  await button("Marks & effects").click();
+  await rightArrow("e4", "e5");
+  await page
+    .locator(".layer-list summary")
+    .filter({ hasText: "arrow e4" })
+    .click();
+  await page.getByLabel("Mark timing").selectOption("After move");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Fine-tune timing and motion" })
+    .click();
+  await page.getByLabel("After hold (ms)").fill("0");
+  await page
+    .getByRole("region", { name: "Move timeline" })
+    .getByRole("button", { name: /^After move/ })
+    .click();
+  await expect(reopened.locator('[data-mark="arrow"]')).toHaveCount(1);
+  await button("Stop").click();
+  await button("Play this move").click();
+  const captureStage = reopened.locator(".capture-stage");
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect(captureStage).toHaveAttribute("data-playing", "false");
+  const finishedAt = await captureStage.getAttribute("data-time-ms");
+  await page.getByLabel("After hold (ms)").fill("1000");
+  await expect(captureStage).toHaveAttribute("data-time-ms", finishedAt);
+  await expect(button("Resume playback")).toBeVisible();
+  await expect(captureStage).toHaveAttribute("data-playing", "false");
+  await button("Stop").click();
   const styleSave = await download("Save project", "style-mix.obsboard.json");
   await page.getByLabel("Open board project file").setInputFiles(styleSave);
   await expect(page.getByRole("status")).toHaveText("Project opened.");

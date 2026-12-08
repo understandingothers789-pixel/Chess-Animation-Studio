@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef } from "react";
+import React, { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { seconds } from "./Inspector";
 import {
   clipDuration,
@@ -9,7 +9,7 @@ import {
 
 type Turn = { number: string; white?: Node; black?: Node };
 
-export function MoveList({
+export const MoveList = memo(function MoveList({
   line,
   active,
   onSelect,
@@ -122,4 +122,4 @@ export function MoveList({
       )}
     </>
   );
-}
+});

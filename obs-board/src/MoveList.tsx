@@ -1,4 +1,10 @@
-import React, { memo, useLayoutEffect, useMemo, useRef } from "react";
+import React, {
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type RefObject,
+} from "react";
 import { seconds } from "./Inspector";
 import {
   clipDuration,
@@ -8,6 +14,52 @@ import {
 } from "./model";
 
 type Turn = { number: string; white?: Node; black?: Node };
+type CurrentMove = {
+  activeId?: string;
+  activeButton: RefObject<HTMLButtonElement | null>;
+};
+
+function moveButton(
+  move: Node | undefined,
+  { activeId, activeButton }: CurrentMove,
+) {
+  if (!move)
+    return (
+      <span className="empty-ply" aria-hidden="true">
+        —
+      </span>
+    );
+  const current = move.id === activeId;
+  return (
+    <button
+      type="button"
+      className="move-ply"
+      ref={current ? activeButton : undefined}
+      aria-current={current ? "step" : undefined}
+      data-ply={move.id}
+      title={move.move ? `${move.san} · ${move.motion.preset}` : undefined}
+    >
+      {move.san || "Starting position"}
+    </button>
+  );
+}
+
+const MoveTurn = memo(function MoveTurn({
+  number,
+  white,
+  black,
+  ...current
+}: Turn & CurrentMove) {
+  return (
+    <div className="move-turn" data-move-number={number}>
+      <span className="turn-number" aria-label={`Move ${number}`}>
+        {number}.
+      </span>
+      {moveButton(white, current)}
+      {moveButton(black, current)}
+    </div>
+  );
+});
 
 export const MoveList = memo(function MoveList({
   line,
@@ -52,32 +104,23 @@ export const MoveList = memo(function MoveList({
     else if (row.bottom > bottom) pane.scrollTop += row.bottom - bottom;
   }, [active.id, line[0].id]);
 
-  const moveButton = (move: Node | undefined) => {
-    if (!move)
-      return (
-        <span className="empty-ply" aria-hidden="true">
-          —
-        </span>
-      );
-    const current = move.id === active.id;
-    return (
-      <button
-        className="move-ply"
-        ref={current ? activeButton : undefined}
-        aria-current={current ? "step" : undefined}
-        data-ply={move.id}
-        title={move.move ? `${move.san} · ${move.motion.preset}` : undefined}
-        onClick={() => onSelect(move.id)}
-      >
-        {move.san || "Starting position"}
-      </button>
-    );
-  };
-
   return (
     <>
-      <div className="move-list" aria-label="Game moves" ref={scrollPane}>
-        <div className="move-start">{moveButton(line[0])}</div>
+      <div
+        className="move-list"
+        aria-label="Game moves"
+        ref={scrollPane}
+        onClick={(event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const id =
+            target.closest<HTMLButtonElement>("button[data-ply]")?.dataset.ply;
+          if (id) onSelect(id);
+        }}
+      >
+        <div className="move-start">
+          {moveButton(line[0], { activeId: active.id, activeButton })}
+        </div>
         {turns.length > 0 && (
           <div className="turn-table">
             <div className="turn-labels" ref={columnHeaders} aria-hidden="true">
@@ -85,14 +128,17 @@ export const MoveList = memo(function MoveList({
               <span>White</span>
               <span>Black</span>
             </div>
-            {turns.map(({ number, white, black }) => (
-              <div className="move-turn" data-move-number={number} key={number}>
-                <span className="turn-number" aria-label={`Move ${number}`}>
-                  {number}.
-                </span>
-                {moveButton(white)}
-                {moveButton(black)}
-              </div>
+            {turns.map((turn) => (
+              <MoveTurn
+                key={turn.number}
+                {...turn}
+                activeButton={activeButton}
+                activeId={
+                  turn.white?.id === active.id || turn.black?.id === active.id
+                    ? active.id
+                    : undefined
+                }
+              />
             ))}
           </div>
         )}

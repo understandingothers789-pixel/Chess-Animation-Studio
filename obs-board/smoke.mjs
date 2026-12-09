@@ -1413,6 +1413,34 @@ try {
   await button("Last position").click();
   await expect(moves.locator('[aria-current="step"]')).toHaveText("Ng1");
   await expect(captureBoard).toHaveAttribute("data-fen", / b KQkq - 999 500$/);
+  await reopened.evaluate(() => {
+    window.longGameEdit = undefined;
+    const measure = (event) => {
+      const update = event.data?.update?.project;
+      if (
+        event.data?.type !== "obs-board-state" ||
+        !update ||
+        (!update.nodePatches && !update.changes?.nodes)
+      )
+        return;
+      window.removeEventListener("message", measure);
+      window.longGameEdit = {
+        bytes: new Blob([JSON.stringify(event.data)]).size,
+        fullNodes: update.changes?.nodes?.length ?? 0,
+        changedIndices: update.nodePatches?.map(([index]) => index),
+      };
+    };
+    window.addEventListener("message", measure);
+  });
+  await tile("d4").click({ button: "right" });
+  await expect(captureBoard.locator('[data-mark="fill"]')).toHaveCount(1);
+  const longGameEdit = await reopened.evaluate(() => window.longGameEdit);
+  assert.deepEqual(longGameEdit.changedIndices, [999]);
+  assert.equal(longGameEdit.fullNodes, 0);
+  assert(longGameEdit.bytes < 1500);
+  console.log(
+    `Single edited move in a 1,000-position game: ${longGameEdit.bytes} capture message bytes.`,
+  );
 
   await position("1. e4 e5 *");
   await moves.getByRole("button", { name: "e4", exact: true }).click();
@@ -1511,10 +1539,38 @@ try {
   await expect(captureBoard.locator("[data-mark]")).toHaveCount(0);
   await expect(captureBoard).toHaveAttribute("data-board-finish", "Satin");
 
+  await dragBoard("d4", "f6", "right", async () => {
+    await expect(board.locator("[data-mark-preview]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(board.locator("[data-mark-preview]")).toHaveCount(0);
+  });
+  await expect(captureBoard.locator("[data-mark]")).toHaveCount(0);
+
+  await dragBoard("d4", "f6", "right", async () => {
+    await expect(board.locator("[data-mark-preview]")).toHaveCount(1);
+    await page.keyboard.press("ArrowLeft");
+    await expect(moves.locator('[aria-current="step"]')).toHaveText("e4");
+    await expect(board.locator("[data-mark-preview]")).toHaveCount(0);
+  });
+  await expect(captureBoard.locator('[data-mark="arrow"]')).toHaveCount(1);
+
+  await button("Next position").click();
+  await page.evaluate(() => {
+    const first = window.obsChessBoard.getTimeline().moves[0];
+    window.obsChessBoard.renderAt(first.end - 1);
+  });
+  await expect(captureBoard).toHaveAttribute("data-fen", /4P3\/8\/PPPP1PPP/);
+  await page.getByLabel("Right-click square").selectOption("fill");
+  await tile("b8").click({ button: "right" });
+  await expect(captureBoard).toHaveAttribute("data-fen", /4P3\/8\/PPPP1PPP/);
+  await expect(captureBoard.locator('[data-mark="fill"]')).toHaveCount(3);
+  await button("Next position").click();
+  await expect(captureBoard.locator("[data-mark]")).toHaveCount(0);
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, GIF seek, Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, square replacement and spillover, range timing and cues, draft recovery, responsive layouts, captions, reusable move looks, import and playback regressions, 999-ply navigation, appearance presets, mixed offline piece artwork, and colored arrows, squares, fills and boxes.",
+    "PASS: offline editor and capture, chess rules and variations, GIF seek, Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, square replacement and spillover, range timing and cues, draft recovery, responsive layouts, captions, reusable move looks, import and playback regressions, 999-ply navigation, compact capture updates, appearance presets, and stable mark editing during preview and navigation.",
   );
 } finally {
   await desktop?.close();

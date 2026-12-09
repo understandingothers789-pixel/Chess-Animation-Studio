@@ -19,10 +19,13 @@ import {
   saveMoveLook,
 } from "./moveLooks";
 import {
+  applyCaptureProject,
+  diffCaptureProject,
   heartbeatMs,
   missedHeartbeatLimit,
   rememberCapture,
   rememberedCapture,
+  type CaptureProjectUpdate,
 } from "./captureSession";
 import { restoreDraft, saveDraft } from "./draftStore";
 import {
@@ -72,12 +75,13 @@ import {
 declare const EXAMPLE_GIF: string;
 type Display = { project: Project; transport: Transport | null; hint: boolean };
 type CaptureUpdate = Pick<Display, "transport" | "hint"> & {
-  project: { snapshot: Project } | { changes: Partial<Project> };
+  project: CaptureProjectUpdate;
 };
 type CaptureWindow = {
   window: Window;
   session: string;
   ready: boolean;
+  canPatchNodes?: boolean;
   lastProject?: Project;
   missedHeartbeats: number;
 };
@@ -223,15 +227,12 @@ function Capture({ session }: { session: string }) {
       setConnection("connected");
       const { project, ...state } = update;
       setDisplay((previous) => {
-        if ("snapshot" in project)
-          return { ...state, project: project.snapshot };
-        if (!previous) return previous;
-        const next = Object.keys(project.changes).length
-          ? { ...previous.project, ...project.changes }
-          : previous.project;
-        return { ...state, project: next };
+        const next = applyCaptureProject(previous?.project, project);
+        return next ? { ...state, project: next } : previous;
       });
     };
+    const sendStatus = (type: "obs-board-ready" | "obs-board-heartbeat") =>
+      window.opener.postMessage({ type, session, canPatchNodes: true }, "*");
     const checkConnection = () => {
       if (!window.opener || window.opener.closed) {
         setConnection("disconnected");
@@ -239,16 +240,11 @@ function Capture({ session }: { session: string }) {
       }
       if (++missed >= missedHeartbeatLimit) {
         setConnection("disconnected");
-        window.opener.postMessage({ type: "obs-board-ready", session }, "*");
-      } else
-        window.opener.postMessage(
-          { type: "obs-board-heartbeat", session },
-          "*",
-        );
+        sendStatus("obs-board-ready");
+      } else sendStatus("obs-board-heartbeat");
     };
     window.addEventListener("message", receiver);
-    if (window.opener && !window.opener.closed)
-      window.opener.postMessage({ type: "obs-board-ready", session }, "*");
+    if (window.opener && !window.opener.closed) sendStatus("obs-board-ready");
     else setConnection("disconnected");
     const heartbeat = window.setInterval(checkConnection, heartbeatMs);
     return () => {
@@ -483,13 +479,7 @@ function Editor() {
       transport,
       hint,
       project: previous
-        ? {
-            changes: Object.fromEntries(
-              Object.entries(project).filter(
-                ([key, value]) => value !== previous[key as keyof Project],
-              ),
-            ),
-          }
+        ? diffCaptureProject(project, previous, !!target.canPatchNodes)
         : { snapshot: project },
     };
     target.window.postMessage(
@@ -502,7 +492,7 @@ function Editor() {
   useEffect(() => {
     const onCaptureMessage = (event: MessageEvent) => {
       let target = capture.current;
-      const { type, session, direction } = event.data ?? {};
+      const { type, session, direction, canPatchNodes } = event.data ?? {};
       if (
         !target &&
         (type === "obs-board-ready" || type === "obs-board-heartbeat") &&
@@ -527,6 +517,7 @@ function Editor() {
         return;
       if (type === "obs-board-ready" || type === "obs-board-heartbeat") {
         target.missedHeartbeats = 0;
+        target.canPatchNodes = canPatchNodes === true;
         if (!restoring.current)
           target.window.postMessage({ type: "obs-board-alive", session }, "*");
         if (type === "obs-board-ready" || !target.ready) {
@@ -759,28 +750,25 @@ function Editor() {
     setTransport(null);
     setSelected(null);
   }
-  const select = useCallback(
-    (id: string) => {
-      const current = projectRef.current;
-      const currentLine =
-        current.line === line.at(-1)?.id && current.nodes === project.nodes
-          ? line
-          : pathTo(current);
-      if (id !== current.selected)
-        set({
-          ...current,
-          selected: id,
-          line: currentLine.some((item) => item.id === id)
-            ? current.line
-            : continuation(current, id),
-        });
-      setTransport(null);
-      setSelected(null);
-      setHint(false);
-      setAnchorOverlay(null);
-    },
-    [line, project.nodes, dirty],
-  );
+  const select = useStableAction((id: string) => {
+    const current = projectRef.current;
+    const currentLine =
+      current.line === line.at(-1)?.id && current.nodes === project.nodes
+        ? line
+        : pathTo(current);
+    if (id !== current.selected)
+      set({
+        ...current,
+        selected: id,
+        line: currentLine.some((item) => item.id === id)
+          ? current.line
+          : continuation(current, id),
+      });
+    setTransport(null);
+    setSelected(null);
+    setHint(false);
+    setAnchorOverlay(null);
+  });
   function step(direction: -1 | 1) {
     const current = projectRef.current;
     const currentLine =
@@ -923,7 +911,7 @@ function Editor() {
         kind === "fill" || kind === "box"
           ? markCorners(from, to)
           : [from, kind === "circle" ? from : to];
-      return makeMark(kind, start, end, color);
+      return makeMark(kind, start, end, color, "preview");
     },
   );
 
@@ -960,6 +948,8 @@ function Editor() {
       const mark = drawMark(from, to, action, color);
       if (!mark)
         return setStatus("Drag from the arrow’s start to its destination.");
+      const target = transport ? positionAt(timed(transport)) : node;
+      if (target.id !== node.id) select(target.id);
       editNode((step) => {
         const existing = step.marks.findIndex((item) => {
           if (item.phase !== "Position" || item.kind !== mark.kind)
@@ -971,7 +961,8 @@ function Editor() {
           return start === mark.from && end === mark.to;
         });
         if (existing < 0) {
-          if (step.marks.length < 100) step.marks.push(mark);
+          if (step.marks.length < 100)
+            step.marks.push({ ...mark, id: newId() });
           else
             throw Error(
               "This move already has 100 marks. Remove a mark to add another.",
@@ -979,7 +970,7 @@ function Editor() {
         } else if (step.marks[existing].color === mark.color) {
           step.marks.splice(existing, 1);
         } else step.marks[existing].color = mark.color;
-      });
+      }, target.id);
       return;
     }
     if (transport) {

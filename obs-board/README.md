@@ -18,7 +18,7 @@ After you paste a PGN, click any move in the numbered White and Black columns. T
 
 Classic Blue, Ocean Blue, Lavender, and Maple use colors from Lichess’s published board theme definitions. [Lichess palette reference](https://github.com/lichess-org/lila/blob/63b61af64fcb1e58e0f35c0c742b242ed22d58f3/ui/lib/css/theme/board/_boards.scss)
 
-Pick a swatch or custom color in the drawing toolbar. Right-drag to draw an arrow. Right-click to fill or outline one square, depending on **Right-click square**. Hold **Shift** for red or **Ctrl** / **⌘** for blue. To cover several squares, choose **Fill squares** or **Draw boxes** under **Left button**, then drag between opposite corners. Repeat a mark in the same color to remove it or in a different color to recolor it. Marks belong to the current move and appear in the OBS capture window.
+Pick a swatch or custom color in the drawing toolbar. Right-drag to draw an arrow. Right-click to fill or outline one square, depending on **Right-click square**. Hold **Shift** for red or **Ctrl** / **⌘** for blue. To cover several squares, choose **Fill squares** or **Draw boxes** under **Left button**, then drag between opposite corners. Press **Esc** to cancel a drag. Repeat a mark in the same color to remove it or in a different color to recolor it. Marks belong to the visible position, including when you draw on a paused preview, and appear in the OBS capture window.
 
 ## Reaction GIFs and effects
 
@@ -93,4 +93,4 @@ The smoke test opens the generated file via `file://` with networking disabled. 
 
 The browser build uses the shared project model and playback clock. Draft storage, capture-session bookkeeping, and GIF decoding live in dedicated modules. A future Electron package can reuse the renderer and project files, provide native draft storage, and host the clean capture view in a dedicated window. The current release opens as a self-contained HTML file.
 
-The preview and capture window follow the browser’s animation frames. The editor clock and timeline cursor refresh ten times per second during playback. System clock corrections leave an active recording’s timing intact. An overlay upload stays attached to the move selected when the file was chosen, so you can keep navigating during the import.
+The preview and capture window follow the browser’s animation frames. The editor clock and timeline cursor refresh ten times per second during playback. Small move edits send just the changed positions to the capture window. System clock corrections leave an active recording’s timing intact. An overlay upload stays attached to the move selected when the file was chosen, so you can keep navigating during the import.

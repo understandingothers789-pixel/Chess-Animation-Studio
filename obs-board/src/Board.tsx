@@ -1,6 +1,8 @@
 import React, {
   memo,
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -17,7 +19,6 @@ import {
   defaultStyle,
   isAccentEffect,
   markColors,
-  phaseStart,
   phases,
   type Mark,
   type Node,
@@ -201,41 +202,66 @@ export function Board({
     [project.style.light, project.style.dark],
   );
   const positionOf = (sq: Square) => squarePoint(sq, black);
+  const artwork = useMemo(
+    () =>
+      board.map((piece) => {
+        const set = pieceSetFor(project.style, piece.color);
+        const source = pieceImage(
+          project,
+          piece.color + piece.type.toUpperCase(),
+          set,
+        );
+        const [x, y] = squarePoint(piece.square, black);
+        return { ...piece, set, source, x, y };
+      }),
+    [
+      board,
+      black,
+      project.style.pieceSet,
+      project.style.blackPieceSet,
+      project.customPieces,
+      project.assets,
+    ],
+  );
   const moving = animated?.move;
   const raw = travelling && motion ? (time - hold) / motion.travel : 0;
   const progress = motion ? ease(raw, motion.easing) : 0;
   const arc = Math.sin(raw * Math.PI);
   const phase = motion
     ? phases[
-        time < hold
-          ? 0
-          : time < landing
-            ? 1
-            : time < phaseStart(animated!, "After move")
-              ? 2
-              : 3
+        time < hold ? 0 : time < landing ? 1 : time < landing + 100 ? 2 : 3
       ]
     : undefined;
-  const marks = current.marks.filter((mark) => mark.phase === "Position");
-  if (animated && phase)
-    marks.push(...animated.marks.filter((mark) => mark.phase === phase));
-  if (frame.hint) {
-    const answer = project.nodes.find((node) => node.id === project.line);
-    let first = answer;
-    while (first?.parent && first.parent !== project.root)
-      first = lookup.get(first.parent);
-    if (first?.move)
-      marks.push({
-        id: "hint",
-        kind: "arrow",
-        from: first.move.from,
-        to: first.move.to,
-        color: "#ffd77c",
-        opacity: 0.9,
-        width: 0.13,
-        phase: "Position",
-      });
-  }
+  const marks = useMemo(() => {
+    const visible = current.marks.filter((mark) => mark.phase === "Position");
+    if (animated && phase)
+      visible.push(...animated.marks.filter((mark) => mark.phase === phase));
+    if (frame.hint) {
+      let first = lookup.get(project.line);
+      while (first?.parent && first.parent !== project.root)
+        first = lookup.get(first.parent);
+      if (first?.move)
+        visible.push({
+          id: "hint",
+          kind: "arrow",
+          from: first.move.from,
+          to: first.move.to,
+          color: markColors.Gold,
+          opacity: 0.9,
+          width: 0.13,
+          phase: "Position",
+        });
+    }
+    return visible;
+  }, [
+    current.marks,
+    animated?.marks,
+    phase,
+    frame.hint,
+    lookup,
+    project.line,
+    project.root,
+  ]);
   const boardElement = useRef<HTMLDivElement>(null);
   const wheelStep = useRef(onWheelStep);
   wheelStep.current = onWheelStep;
@@ -279,17 +305,37 @@ export function Board({
   }, [wheelEnabled]);
   const pointer = useRef<{
     id: number;
+    scope: string;
+    button: number;
     from: Square;
     mode: "move" | "mark";
     color?: string;
     target?: Square;
   } | null>(null);
   const [markPreview, setMarkPreview] = useState<Mark>();
-  function clearPointer(pointerId: number) {
+  const gestureScope = `${project.root}/${frame.selected}/${current.id}/${frame.clip?.id ?? ""}/${black}/${pickSquare ?? false}`;
+  const clearPointer = useCallback((pointerId: number) => {
     if (pointer.current?.id !== pointerId) return;
     pointer.current = null;
+    const board = boardElement.current;
+    if (board?.hasPointerCapture(pointerId))
+      board.releasePointerCapture(pointerId);
     setMarkPreview(undefined);
-  }
+  }, []);
+  useLayoutEffect(() => {
+    const active = pointer.current;
+    if (active && (!interactive || active.scope !== gestureScope))
+      clearPointer(active.id);
+  }, [interactive, gestureScope, clearPointer]);
+  useEffect(() => {
+    if (!interactive) return;
+    const escape = (event: KeyboardEvent) => {
+      if (pointer.current && event.key === "Escape")
+        clearPointer(pointer.current.id);
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [interactive, clearPointer]);
   const squareAt = (event: PointerEvent<HTMLDivElement>) => {
     const target = document
       .elementFromPoint(event.clientX, event.clientY)
@@ -337,18 +383,41 @@ export function Board({
     });
   }, [assets]);
 
-  const overlays =
-    animated?.overlays.flatMap((overlay) => {
-      const local = time - phaseStart(animated, overlay.phase) - overlay.offset;
-      const url = assets.get(overlay.asset);
-      if (!url || local < 0 || local >= overlay.duration) return [];
-      const anchor =
-        overlay.square === "start"
-          ? moving?.from
-          : overlay.square === "end"
-            ? moving?.to
-            : overlay.square;
-      const square = anchor === "board" ? undefined : anchor;
+  const preparedOverlays = useMemo(() => {
+    const phaseTimes = {
+      "Before move": 0,
+      "During move": hold,
+      "On landing": landing,
+      "After move": landing + 100,
+    };
+    return (
+      animated?.overlays.flatMap((overlay) => {
+        const url = assets.get(overlay.asset);
+        if (!url) return [];
+        const anchor =
+          overlay.square === "start"
+            ? moving?.from
+            : overlay.square === "end"
+              ? moving?.to
+              : overlay.square;
+        const square = anchor === "board" ? undefined : anchor;
+        const mode = square ? (overlay.mode ?? "layer") : "layer";
+        return [
+          {
+            overlay,
+            url,
+            square,
+            mode,
+            start: phaseTimes[overlay.phase] + overlay.offset,
+          },
+        ];
+      }) ?? []
+    );
+  }, [animated?.overlays, assets, hold, landing, moving]);
+  const overlays = preparedOverlays.flatMap(
+    ({ overlay, url, square, mode, start }) => {
+      const local = time - start;
+      if (local < 0 || local >= overlay.duration) return [];
       const opacity = overlay.fade
         ? Math.min(
             1,
@@ -356,9 +425,9 @@ export function Board({
             (overlay.duration - local) / overlay.fade,
           )
         : 1;
-      const mode = square ? (overlay.mode ?? "layer") : "layer";
       return [{ overlay, url, square, local, opacity, mode }];
-    }) ?? [];
+    },
+  );
 
   const coveredPieces = new Map<Square, number>();
   for (const { overlay, url, square, opacity, mode } of overlays) {
@@ -405,6 +474,8 @@ export function Board({
               event.preventDefault();
               pointer.current = {
                 id: event.pointerId,
+                scope: gestureScope,
+                button: event.button,
                 from,
                 mode: event.button === 2 ? "mark" : "move",
                 color: event.shiftKey
@@ -423,6 +494,10 @@ export function Board({
           ? (event) => {
               const start = pointer.current;
               if (!start || start.id !== event.pointerId) return;
+              if (start.scope !== gestureScope) {
+                clearPointer(event.pointerId);
+                return;
+              }
               const to = squareAt(event);
               if (start.target === to) return;
               start.target = to;
@@ -439,7 +514,10 @@ export function Board({
           ? (event) => {
               const start = pointer.current;
               if (!start || start.id !== event.pointerId) return;
-              const to = squareAt(event);
+              const to =
+                event.button === start.button && start.scope === gestureScope
+                  ? squareAt(event)
+                  : undefined;
               clearPointer(event.pointerId);
               if (to) onBoard?.(start.from, to, start.mode, start.color);
             }
@@ -460,8 +538,8 @@ export function Board({
           onBoard={onBoard}
         />
         <Marks marks={marks} black={black} kind="fill" />
-        {board.map((piece) => {
-          const [x, y] = positionOf(piece.square);
+        {artwork.map((piece) => {
+          const { x, y, source, set } = piece;
           let shiftX = 0,
             shiftY = 0,
             rotation = 0,
@@ -493,12 +571,6 @@ export function Board({
               movingPiece = true;
             }
           }
-          const artwork = pieceSetFor(project.style, piece.color);
-          const source = pieceImage(
-            project,
-            piece.color + piece.type.toUpperCase(),
-            artwork,
-          );
           const ghostTarget =
             motion?.preset === "Ghost trail" &&
             movingPiece &&
@@ -532,21 +604,19 @@ export function Board({
                     </div>
                   );
                 })}
-              <div
-                className={`piece ${movingPiece ? "moving-piece" : ""}`}
-                data-piece={piece.square}
-                data-piece-set={artwork}
-                style={{
-                  left: `${(x + shiftX) * 12.5}%`,
-                  top: `${(y + shiftY) * 12.5}%`,
-                  opacity: movingPiece
-                    ? 1
-                    : 1 - (coveredPieces.get(piece.square) ?? 0),
-                  transform: `rotate(${rotation}deg) scale(${scale})`,
-                }}
-              >
-                <img src={source} alt="" draggable={false} />
-              </div>
+              <BoardPiece
+                square={piece.square}
+                set={set}
+                source={source}
+                x={x + shiftX}
+                y={y + shiftY}
+                moving={movingPiece}
+                rotation={rotation}
+                scale={scale}
+                opacity={
+                  movingPiece ? 1 : 1 - (coveredPieces.get(piece.square) ?? 0)
+                }
+              />
             </React.Fragment>
           );
         })}
@@ -651,6 +721,44 @@ export function Board({
     </div>
   );
 }
+
+const BoardPiece = memo(function BoardPiece({
+  square,
+  set,
+  source,
+  x,
+  y,
+  moving,
+  rotation,
+  scale,
+  opacity,
+}: {
+  square: Square;
+  set: string;
+  source: string;
+  x: number;
+  y: number;
+  moving: boolean;
+  rotation: number;
+  scale: number;
+  opacity: number;
+}) {
+  return (
+    <div
+      className={`piece ${moving ? "moving-piece" : ""}`}
+      data-piece={square}
+      data-piece-set={set}
+      style={{
+        left: `${x * 12.5}%`,
+        top: `${y * 12.5}%`,
+        opacity,
+        transform: `rotate(${rotation}deg) scale(${scale})`,
+      }}
+    >
+      <img src={source} alt="" draggable={false} />
+    </div>
+  );
+});
 
 const BoardGrid = memo(function BoardGrid({
   black,
@@ -763,7 +871,7 @@ const BoardGrid = memo(function BoardGrid({
   );
 });
 
-function Marks({
+const Marks = memo(function Marks({
   marks,
   black,
   kind,
@@ -850,4 +958,4 @@ function Marks({
         })}
     </svg>
   );
-}
+});

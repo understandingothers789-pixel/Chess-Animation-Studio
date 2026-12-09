@@ -674,9 +674,10 @@ export function makeMark(
   from: Square,
   to = from,
   color: string = markColors.Gold,
+  id: string = newId(),
 ): Mark {
   return {
-    id: newId(),
+    id,
     kind,
     from,
     to,

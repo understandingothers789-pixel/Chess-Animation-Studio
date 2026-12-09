@@ -1567,10 +1567,194 @@ try {
   await button("Next position").click();
   await expect(captureBoard.locator("[data-mark]")).toHaveCount(0);
 
+  const setArtwork = async (white, black = "") => {
+    await button("Appearance").click();
+    await page.getByLabel("Piece set", { exact: true }).selectOption(white);
+    await page
+      .getByLabel("Black piece set", { exact: true })
+      .selectOption(black);
+    await button("Close").click();
+  };
+  const depthBoard = (square) =>
+    captureBoard.locator(`[data-piece="${square}"] canvas`);
+  const seekTime = async (time) => {
+    await page.evaluate((value) => window.obsChessBoard.renderAt(value), time);
+    await expect(captureStage).toHaveAttribute("data-time-ms", String(time));
+  };
+  const readCanvas = (locator) =>
+    locator.evaluate((canvas) => canvas.toDataURL());
+
+  // Full-board rendering, including every sculpted piece type and both colors.
+  await position("1. e4 e5 *");
+  await setArtwork("Staunton 3D");
+  await expect(captureBoard.locator('canvas[data-depth="3d"]')).toHaveCount(32);
+  const painted = await captureBoard
+    .locator('canvas[data-depth="3d"]')
+    .evaluateAll((canvases) =>
+      canvases.every((canvas) => {
+        const pixels = canvas
+          .getContext("2d")
+          .getImageData(0, 0, canvas.width, canvas.height).data;
+        return (
+          pixels.filter((value, i) => i % 4 === 3 && value === 255).length > 900
+        );
+      }),
+    );
+  assert(painted, "Every sculpted piece must contain a readable opaque shape.");
+
+  const fork =
+    '[Event "Depth fork"]\n[FEN "4q1k1/5p1p/8/7N/8/8/5PPP/6K1 w - - 0 1"]\n\n1. Nf6+ *';
+  await position(fork);
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  await page.getByLabel("Main motion").selectOption("Flip");
+  await button("Stop").click();
+  await setArtwork("Studio Ink", "Staunton 3D");
+  const edited = await download("Save project", "depth-test.obsboard.json");
+  const savedDepth = JSON.parse(await readFile(edited));
+  const { before, travel } = savedDepth.nodes[1].motion;
+  const sideAt = before + Math.round(travel * 0.3264);
+  await setArtwork("Staunton 3D");
+  await seekTime(sideAt);
+  await expect(depthBoard("h5")).toHaveAttribute("data-pose", "90");
+  const side3D = await readCanvas(depthBoard("h5"));
+  await seekTime(before + travel / 2);
+  await expect(depthBoard("h5")).toHaveAttribute("data-pose", "180");
+  assert.notEqual(await readCanvas(depthBoard("h5")), side3D);
+  await seekTime(before + travel - 1);
+  const beforeLanding = await depthBoard("h5").boundingBox();
+  await seekTime(before + travel);
+  const afterLanding = await depthBoard("f6").boundingBox();
+  assert(Math.abs(beforeLanding.width / afterLanding.width - 1) < 0.01);
+  await setArtwork("Studio Ink", "Staunton 3D");
+  await seekTime(sideAt);
+  await expect(depthBoard("h5")).toHaveAttribute("data-depth", "2.5d");
+  await expect(depthBoard("h5")).toHaveAttribute("data-pose", "90");
+  const thin = await readCanvas(depthBoard("h5"));
+  const visibleWidth = (locator) =>
+    locator.evaluate((canvas) => {
+      const { width, height } = canvas;
+      const data = canvas
+        .getContext("2d")
+        .getImageData(0, 0, width, height).data;
+      let left = width,
+        right = 0;
+      for (let i = 3; i < data.length; i += 4)
+        if (data[i]) {
+          const x = ((i - 3) / 4) % width;
+          left = Math.min(x, left);
+          right = Math.max(x, right);
+        }
+      return right - left + 1;
+    });
+  const thinWidth = await visibleWidth(depthBoard("h5"));
+  assert(thinWidth > 4 && thinWidth < 18);
+  await button("Appearance").click();
+  await page.getByRole("slider", { name: /Edge thickness/ }).fill("24");
+  await expect.poll(() => readCanvas(depthBoard("h5"))).not.toBe(thin);
+  assert((await visibleWidth(depthBoard("h5"))) > thinWidth * 1.7);
+  await page.getByText("Compare the knight flip in 9:16").click();
+  const phone = page.locator(".depth-phone");
+  await expect(phone).toBeVisible();
+  const previewBox = await phone.boundingBox();
+  assert(Math.abs(previewBox.width / previewBox.height - 9 / 16) < 0.02);
+  await page.getByRole("button", { name: "3D", exact: true }).click();
+  await expect(phone).toHaveAttribute("data-comparison-style", "3D");
+  await expect(phone.locator('canvas[data-depth="3d"]')).not.toHaveCount(0);
+  await button("Close").click();
+  await expect(depthBoard("e8")).toHaveAttribute("data-depth", "3d");
+  assert.equal(
+    await readCanvas(board.locator('[data-piece="h5"] canvas')),
+    await readCanvas(depthBoard("h5")),
+  );
+  await button("Board only").click();
+  assert.equal(
+    await readCanvas(board.locator('[data-piece="h5"] canvas')),
+    await readCanvas(depthBoard("h5")),
+  );
+  await page.keyboard.press("Escape");
+  await button("Flip board").click();
+  const flippedKnight = depthBoard("h5");
+  await expect(flippedKnight).toHaveAttribute("data-pose", "90");
+  await expect
+    .poll(() => readCanvas(flippedKnight))
+    .toBe(await readCanvas(board.locator('[data-piece="h5"] canvas')));
+  const savedMixed = await download(
+    "Save project",
+    "depth-mixed.obsboard.json",
+  );
+  await page.getByLabel("Open board project file").setInputFiles(savedMixed);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await expect(depthBoard("f6")).toHaveAttribute("data-depth", "2.5d");
+  await expect(depthBoard("e8")).toHaveAttribute("data-depth", "3d");
+  await button("Appearance").click();
+  await expect(
+    page.getByRole("slider", { name: /Edge thickness/ }),
+  ).toHaveValue("24");
+  await button("Close").click();
+
+  await position(
+    '[FEN "r3k2r/pppp1ppp/8/8/8/8/PPPP1PPP/R3K2R w KQkq - 0 1"]\n\n1. O-O *',
+  );
+  await setArtwork("Staunton 3D");
+  await seekTime(400);
+  await expect(captureBoard.locator(".moving-piece canvas")).toHaveCount(2);
+  await seekTime(900);
+  await expect(depthBoard("g1")).toHaveAttribute("data-pose", "0");
+  await expect(depthBoard("f1")).toHaveAttribute("data-pose", "0");
+
+  await position('[FEN "4k3/8/8/4q3/8/8/4Q3/4K3 w - - 0 1"]\n\n1. Qxe5+ *');
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  await page.getByLabel("Main motion").selectOption("Flip");
+  await button("Stop").click();
+  await button("Blue drawing color").click();
+  await page.getByLabel("Left button").selectOption("box");
+  await dragBoard("d5", "e5", "left");
+  await page.getByRole("link", { name: "Captions", exact: true }).click();
+  await page.getByLabel("Bottom caption").fill("Queen wins the file");
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "depth-overlay.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(popImage, "base64"),
+  });
+  await expect(
+    captureBoard.locator('.media-overlay[data-overlay-square="e2"]'),
+  ).toHaveCount(1);
+  await expect(captureBoard.locator('[data-piece="e2"]')).toHaveCSS(
+    "opacity",
+    "0",
+  );
+  await seekTime(
+    await page.evaluate(
+      () => window.obsChessBoard.getTimeline().duration - 200,
+    ),
+  );
+  await expect(depthBoard("e2")).toHaveCount(0);
+  await expect(depthBoard("e5")).toHaveAttribute("data-pose", "0");
+  await expect(captureBoard.locator('[data-mark="box"]')).toHaveCount(1);
+  await expect(reopened.getByText("Queen wins the file")).toBeVisible();
+
+  // A browser lacking Canvas still loads the same saved project and shows flat art.
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+      return kind === "2d" ? null : original.call(this, kind, ...options);
+    };
+  });
+  await page.reload();
+  await expect(
+    board.locator('img[data-depth-fallback="true"]').first(),
+  ).toBeVisible();
+  await button("Appearance").click();
+  await expect(
+    page.getByText("Depth rendering is unavailable.", { exact: false }),
+  ).toBeVisible();
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, GIF seek, Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, square replacement and spillover, range timing and cues, draft recovery, responsive layouts, captions, reusable move looks, import and playback regressions, 999-ply navigation, compact capture updates, appearance presets, and stable mark editing during preview and navigation.",
+    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, appearance presets, and 2D/2.5D/3D rendering including thickness, castling, capture, orientation, matching frames, mixed saves, and fallback.",
   );
 } finally {
   await desktop?.close();

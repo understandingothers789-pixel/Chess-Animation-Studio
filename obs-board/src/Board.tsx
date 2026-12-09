@@ -13,6 +13,8 @@ import { acquireGif, gifFrameIndex, releaseGif, type Gif } from "./gifFrames";
 import { gifFrameEnds } from "./gifTiming";
 import { FollowEffect } from "./FollowEffect";
 import { pieceImage, pieceSetFor } from "./pieces";
+import { depthPose, isDepthSet } from "./depthPieces";
+import { PieceVisual } from "./PieceVisual";
 import {
   beforeHold,
   defaultSpillScale,
@@ -212,7 +214,14 @@ export function Board({
           set,
         );
         const [x, y] = squarePoint(piece.square, black);
-        return { ...piece, set, source, x, y };
+        return {
+          ...piece,
+          set,
+          key: piece.color + piece.type.toUpperCase(),
+          source,
+          x,
+          y,
+        };
       }),
     [
       board,
@@ -540,11 +549,13 @@ export function Board({
         <Marks marks={marks} black={black} kind="fill" />
         {artwork.map((piece) => {
           const { x, y, source, set } = piece;
+          const hasDepth = isDepthSet(set);
           let shiftX = 0,
             shiftY = 0,
             rotation = 0,
             scale = 1;
           let movingPiece = false;
+          let yaw = 0;
           if (travelling && moving && motion) {
             const castling =
               piece.type === "r" &&
@@ -559,7 +570,13 @@ export function Board({
               shiftX = (toX - x) * progress;
               shiftY =
                 (toY - y) * progress - (castling ? 0 : motion.lift * arc);
-              rotation = castling ? 0 : motion.rotation * progress;
+              rotation = castling || hasDepth ? 0 : motion.rotation * progress;
+              if (hasDepth && !castling)
+                yaw = depthPose(
+                  motion.rotation,
+                  progress,
+                  motion.preset === "Soft landing" ? 18 * arc : 0,
+                );
               const midpoint =
                 raw < 0.5
                   ? motion.startScale +
@@ -597,16 +614,25 @@ export function Board({
                           (0.58 - gap * 0.13) *
                           motion.strength *
                           Math.min(1, age * 15, (1 - raw) * 9),
-                        transform: `rotate(${motion.rotation * at}deg) scale(${1 - gap * 0.048})`,
+                        transform: `rotate(${hasDepth ? 0 : motion.rotation * at}deg) scale(${1 - gap * 0.048})`,
                       }}
                     >
-                      <img src={source} alt="" draggable={false} />
+                      <PieceVisual
+                        source={source}
+                        set={set}
+                        piece={piece.key}
+                        edge={project.style.pieceEdge}
+                        yaw={hasDepth ? depthPose(motion.rotation, at) : 0}
+                      />
                     </div>
                   );
                 })}
               <BoardPiece
                 square={piece.square}
                 set={set}
+                piece={piece.key}
+                edge={project.style.pieceEdge}
+                yaw={yaw}
                 source={source}
                 x={x + shiftX}
                 y={y + shiftY}
@@ -725,6 +751,9 @@ export function Board({
 const BoardPiece = memo(function BoardPiece({
   square,
   set,
+  piece,
+  edge,
+  yaw,
   source,
   x,
   y,
@@ -735,6 +764,9 @@ const BoardPiece = memo(function BoardPiece({
 }: {
   square: Square;
   set: string;
+  piece: string;
+  edge?: number;
+  yaw: number;
   source: string;
   x: number;
   y: number;
@@ -755,7 +787,13 @@ const BoardPiece = memo(function BoardPiece({
         transform: `rotate(${rotation}deg) scale(${scale})`,
       }}
     >
-      <img src={source} alt="" draggable={false} />
+      <PieceVisual
+        source={source}
+        set={set}
+        piece={piece}
+        edge={edge}
+        yaw={yaw}
+      />
     </div>
   );
 });

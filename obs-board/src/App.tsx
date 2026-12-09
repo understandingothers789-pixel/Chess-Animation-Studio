@@ -42,6 +42,8 @@ import { RecordRange } from "./RecordRange";
 import { Inspector, seconds } from "./Inspector";
 import { MoveList } from "./MoveList";
 import { pieceImage, pieceSetFor, pieceSetLabel } from "./pieces";
+import { PieceArtPicker } from "./PieceArtPicker";
+import { PieceVisual } from "./PieceVisual";
 import { PositionEditor } from "./PositionEditor";
 import { ThemePicker } from "./ThemePicker";
 import {
@@ -1821,13 +1823,25 @@ function Editor() {
                 background: `linear-gradient(135deg, ${project.style.light} 50%, ${project.style.dark} 50%)`,
               }}
             >
-              <img
-                alt=""
-                src={pieceImage(project, "wN", pieceSetFor(project.style, "w"))}
+              <PieceVisual
+                set={pieceSetFor(project.style, "w")}
+                piece="wN"
+                edge={project.style.pieceEdge}
+                source={pieceImage(
+                  project,
+                  "wN",
+                  pieceSetFor(project.style, "w"),
+                )}
               />
-              <img
-                alt=""
-                src={pieceImage(project, "bQ", pieceSetFor(project.style, "b"))}
+              <PieceVisual
+                set={pieceSetFor(project.style, "b")}
+                piece="bQ"
+                edge={project.style.pieceEdge}
+                source={pieceImage(
+                  project,
+                  "bQ",
+                  pieceSetFor(project.style, "b"),
+                )}
               />
             </div>
             <div className="fields">
@@ -1870,6 +1884,12 @@ function Editor() {
               </div>
             </div>
           </section>
+          <PieceArtPicker
+            project={project}
+            sets={availablePieceSets}
+            changeWhite={(set) => style("pieceSet", set)}
+            changeEdge={(value) => style("pieceEdge", value)}
+          />
           <label className="file-control">
             Import local piece pack
             <input

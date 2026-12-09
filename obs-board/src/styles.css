@@ -339,7 +339,7 @@ button.dark:hover {
   place-items: center;
   z-index: 3;
 }
-.piece img {
+.piece .piece-visual {
   width: 91%;
   height: 91%;
   object-fit: contain;
@@ -592,7 +592,7 @@ button.dark:hover {
   border-radius: 6px;
   padding: 4px;
 }
-.piece-samples img {
+.piece-samples .piece-visual {
   width: 36px;
   height: 36px;
   object-fit: contain;
@@ -1089,4 +1089,74 @@ dialog > * + * {
 }
 .range-fit .button-row button {
   padding-block: 4px;
+}
+
+.piece-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 7px;
+}
+.piece-card {
+  display: grid;
+  gap: 3px;
+  justify-items: center;
+  padding: 5px;
+  line-height: 1.15;
+}
+.piece-card small {
+  color: inherit;
+  opacity: 0.76;
+}
+.piece-card-sample {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  place-items: center;
+  width: 100%;
+  border-radius: 3px;
+}
+.piece-card-sample .piece-visual {
+  width: 100%;
+  max-width: 36px;
+  aspect-ratio: 1;
+  height: auto;
+  object-fit: contain;
+}
+.depth-edge output {
+  margin-left: 0.4em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.depth-compare-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 8px;
+}
+.depth-phone {
+  width: min(100%, 260px);
+  aspect-ratio: 9 / 16;
+  margin-inline: auto;
+  background: #151f23;
+  color: #f6f5ed;
+  border: 1px solid #52615f;
+  border-radius: 16px;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  align-items: center;
+  overflow: hidden;
+}
+.depth-phone-title {
+  display: grid;
+  text-align: center;
+  gap: 3px;
+}
+.depth-phone-title strong {
+  font-size: 1.2rem;
+}
+.depth-phone-title span,
+.depth-phone-move {
+  text-align: center;
+  font-size: 0.82rem;
+  padding-inline: 8px;
 }

@@ -78,6 +78,7 @@ const noticePaths = [
   "obs-board/PIECE-ARTWORK-NOTICE.txt",
   "node_modules/react/LICENSE",
   "node_modules/react-dom/LICENSE",
+  "node_modules/three/LICENSE",
   "node_modules/zod/LICENSE",
 ];
 const notices = (

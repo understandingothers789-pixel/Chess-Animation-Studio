@@ -144,6 +144,8 @@ const motionSchema = z.object({
   accentColor: color.optional(),
   accentSpread: z.number().min(0.5).max(2).optional(),
 });
+export const depthSets = ["Studio Ink", "Tactics Rim", "Staunton 3D"] as const;
+export const defaultEdge = 12;
 export const pieceSets = [
   "Neo",
   "Cburnett",
@@ -151,6 +153,7 @@ export const pieceSets = [
   "Chessnut",
   "Fantasy",
   "RhosGFX",
+  ...depthSets,
   "Custom",
 ] as const;
 const pieceSet = z.enum(pieceSets);
@@ -163,6 +166,7 @@ export const styleSchema = z.object({
   coordinates: z.boolean(),
   pieceSet,
   blackPieceSet: pieceSet.optional(),
+  pieceEdge: z.number().int().min(6).max(26).optional(),
   boardFinish: z.enum(boardFinishes).optional(),
   captionLayout: z.enum(["inside", "bands"]).optional(),
 });

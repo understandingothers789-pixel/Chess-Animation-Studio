@@ -1,12 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { defaultMemeDuration, memeDuration } from "./gifTiming";
+import { canSeekGif } from "./gifFrames";
 import { ReactionPicker, type Reaction } from "./ReactionPicker";
 import {
   accentEffects,
   addOverlay,
   clipDuration,
   defaultSpillScale,
-  fitMemeHold,
+  beforeHold,
+  validateMemeHold,
   minimumMemeHold,
   overlayModeLabels,
   isAccentEffect,
@@ -41,6 +43,8 @@ export function Inspector({
   pasteMarks,
   tool,
   setTool,
+  inspectedOverlay,
+  pickSquare,
 }: {
   project: Project;
   node: Node;
@@ -52,7 +56,18 @@ export function Inspector({
   pasteMarks: () => void;
   tool: string;
   setTool: (tool: "move" | Mark["kind"]) => void;
+  inspectedOverlay?: string;
+  pickSquare: (id: string) => void;
 }) {
+  useEffect(() => {
+    if (!inspectedOverlay) return;
+    const panel = document.getElementById(
+      "overlay-inspector-" + inspectedOverlay,
+    ) as HTMLDetailsElement | null;
+    if (!panel) return;
+    panel.open = true;
+    panel.scrollIntoView({ block: "nearest" });
+  }, [node.id, inspectedOverlay]);
   const motion = node.motion;
   const [uploadMode, setUploadMode] = useState<"replace" | "spill">("replace");
   const change = <K extends keyof Motion>(key: K, value: Motion[K]) =>
@@ -87,7 +102,7 @@ export function Inspector({
         : 0.38;
     if (next.follow !== "None")
       seek(
-        next.before +
+        beforeHold({ ...node, motion: next }) +
           next.travel +
           next.delay +
           Math.round(next.followDuration * point),
@@ -129,8 +144,8 @@ export function Inspector({
           mode: "replace",
         },
       );
-      fitMemeHold(step);
-      preview = phaseStart(step.motion, reaction.phase) + 230;
+      validateMemeHold(step);
+      preview = phaseStart(step, reaction.phase) + 230;
     });
     if (preview !== undefined) seek(preview);
   }
@@ -143,7 +158,7 @@ export function Inspector({
       const overlay = draft.overlays.find((item) => item.id === id);
       if (!overlay) return;
       Object.assign(overlay, values);
-      fitMemeHold(draft);
+      validateMemeHold(draft);
     });
   const numeric = (
     key: keyof Motion,
@@ -314,7 +329,9 @@ export function Inspector({
                     const next = applyMotionPreset(
                       e.target.value as Motion["preset"],
                     );
-                    seek(next.before + next.travel / 2);
+                    seek(
+                      beforeHold({ ...node, motion: next }) + next.travel / 2,
+                    );
                   }}
                 >
                   {presetNames.map((preset) => (
@@ -362,7 +379,9 @@ export function Inspector({
             </div>
             {accent && <p className="small muted">{accent.description}</p>}
             <div className="button-row">
-              <button onClick={() => seek(motion.before + motion.travel / 2)}>
+              <button
+                onClick={() => seek(beforeHold(node) + motion.travel / 2)}
+              >
                 Preview motion frame
               </button>
               {motion.follow !== "None" && (
@@ -400,13 +419,7 @@ export function Inspector({
             <details className="precision">
               <summary>Fine-tune timing and motion</summary>
               <div className="fields">
-                {numeric(
-                  "before",
-                  "Before hold (ms)",
-                  minimumMemeHold(node),
-                  12000,
-                  10,
-                )}
+                {numeric("before", "Before hold (ms)", 0, 12000, 10)}
                 {numeric("travel", "Travel duration (ms)", 50, 12000, 10)}
                 {numeric("after", "After hold (ms)", 0, 12000, 10)}
                 <label>
@@ -442,6 +455,12 @@ export function Inspector({
                   10,
                 )}
               </div>
+              {minimumMemeHold(node) > motion.before && (
+                <p className="small muted">
+                  Meme extends the total before-move hold to{" "}
+                  {seconds(beforeHold(node))}.
+                </p>
+              )}
               {accent && (
                 <div className="fields">
                   <label>
@@ -483,6 +502,12 @@ export function Inspector({
           </section>
           <section className="card" id="reaction-gifs">
             <h2>GIF and image overlays</h2>
+            {!canSeekGif && (
+              <p className="small muted">
+                This browser displays GIFs as stills. Use current Chrome or Edge
+                for timeline playback.
+              </p>
+            )}
             <ReactionPicker key={node.id} add={addReaction} />
             <div className="meme-upload">
               <label>
@@ -523,7 +548,7 @@ export function Inspector({
                           loop: false,
                           mode: uploadMode,
                         });
-                        fitMemeHold(step);
+                        validateMemeHold(step);
                         added = true;
                       });
                       if (added) seek(Math.min(230, Math.round(duration / 2)));
@@ -541,7 +566,10 @@ export function Inspector({
             </p>
             <div className="layer-list">
               {node.overlays.map((overlay) => (
-                <details key={overlay.id}>
+                <details
+                  key={overlay.id}
+                  id={"overlay-inspector-" + overlay.id}
+                >
                   <summary>
                     {project.assets.find((asset) => asset.id === overlay.asset)
                       ?.name ?? "Overlay"}
@@ -570,6 +598,12 @@ export function Inspector({
                         ))}
                       </select>
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => pickSquare(overlay.id)}
+                    >
+                      Pick square on board
+                    </button>
                     {overlay.square !== "board" && (
                       <label>
                         Square style
@@ -620,6 +654,29 @@ export function Inspector({
                             {overlay.spillScale ?? defaultSpillScale}%
                           </output>
                         </label>
+                        {(
+                          [
+                            ["shiftX", "Horizontal spill offset"],
+                            ["shiftY", "Vertical spill offset"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label key={key}>
+                            {label}
+                            <input
+                              type="range"
+                              min="-100"
+                              max="100"
+                              step="5"
+                              value={overlay[key] ?? 0}
+                              onChange={(e) =>
+                                changeOverlay(overlay.id, {
+                                  [key]: e.target.valueAsNumber,
+                                })
+                              }
+                            />
+                            <output>{overlay[key] ?? 0}% of square</output>
+                          </label>
+                        ))}
                         <label className="check">
                           <input
                             type="checkbox"
@@ -710,7 +767,7 @@ export function Inspector({
                         seek(
                           Math.min(
                             clipDuration(node),
-                            phaseStart(motion, overlay.phase) +
+                            phaseStart(node, overlay.phase) +
                               overlay.offset +
                               overlay.duration / 2,
                           ),

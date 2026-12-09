@@ -8,6 +8,16 @@ import React, {
 } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
 import { Board, type Frame } from "./Board";
+import {
+  heartbeatMs,
+  connectionTimeoutMs,
+  rememberCapture,
+  rememberedCapture,
+} from "./captureSession";
+import { restoreDraft, saveDraft } from "./draftStore";
+import { recordingRange, timed, type Transport } from "./playback";
+import { MoveTimeline } from "./MoveTimeline";
+import { RecordRange } from "./RecordRange";
 import { Inspector, seconds } from "./Inspector";
 import { MoveList } from "./MoveList";
 import { pieceImage, pieceSetFor, pieceSetLabel } from "./pieces";
@@ -27,10 +37,10 @@ import {
   palettes,
   pathTo,
   phaseStart,
-  phases,
   pieceSets,
   readAsset,
   timeline,
+  validateMemeHold,
   type Mark,
   type MoveInput,
   type Node,
@@ -41,14 +51,6 @@ import {
 
 declare const EXAMPLE_GIF: string;
 type Tool = "move" | Mark["kind"];
-type Transport = {
-  from: number;
-  to: number;
-  at: number;
-  epoch: number | null;
-  run: number;
-  clipId?: string;
-};
 type Display = { project: Project; transport: Transport | null; hint: boolean };
 type CaptureUpdate = Pick<Display, "transport" | "hint"> & {
   project: { snapshot: Project } | { changes: Partial<Project> };
@@ -58,6 +60,7 @@ type CaptureWindow = {
   session: string;
   ready: boolean;
   lastProject?: Project;
+  lastSeen: number;
 };
 
 function example() {
@@ -97,14 +100,6 @@ function example() {
     },
   ];
   return p;
-}
-
-function timed(transport: Transport, now = Date.now()) {
-  return Math.min(
-    transport.to,
-    transport.at +
-      (transport.epoch === null ? 0 : Math.max(0, now - transport.epoch)),
-  );
 }
 
 function useDisplay(
@@ -191,7 +186,16 @@ function Capture({ session }: { session: string }) {
     };
     window.addEventListener("message", receiver);
     window.opener?.postMessage({ type: "obs-board-ready", session }, "*");
+    const heartbeat = window.setInterval(
+      () =>
+        window.opener?.postMessage(
+          { type: "obs-board-heartbeat", session },
+          "*",
+        ),
+      heartbeatMs,
+    );
     return () => {
+      window.clearInterval(heartbeat);
       window.removeEventListener("message", receiver);
     };
   }, [session]);
@@ -269,6 +273,52 @@ function Editor() {
   const [past, setPast] = useState<Project[]>([]);
   const [future, setFuture] = useState<Project[]>([]);
   const [dirty, setDirty] = useState(false);
+  const [draftState, setDraftState] = useState<
+    "loading" | "idle" | "saving" | "saved" | "unavailable"
+  >("loading");
+  const restoring = useRef(true);
+  useEffect(() => {
+    const initial = projectRef.current;
+    let active = true;
+    void restoreDraft().then(
+      (draft) => {
+        if (!active) return;
+        restoring.current = false;
+        if (draft && projectRef.current === initial) {
+          projectRef.current = draft.project;
+          setProject(draft.project);
+          setDirty(draft.dirty);
+          setStatus(
+            draft.dirty
+              ? "Recovered unsaved changes from this browser."
+              : "Reopened the last project.",
+          );
+          setDraftState("saved");
+        } else setDraftState("idle");
+      },
+      () => {
+        if (!active) return;
+        restoring.current = false;
+        setDraftState("unavailable");
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!dirty || (draftState !== "saving" && draftState !== "unavailable"))
+      return;
+    const protectDraft = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", protectDraft);
+    return () => window.removeEventListener("beforeunload", protectDraft);
+  }, [dirty, draftState]);
+  const [anchorOverlay, setAnchorOverlay] = useState<string | null>(null);
+  const [inspectedOverlay, setInspectedOverlay] = useState<string>();
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [tool, setTool] = useState<Tool>("move");
   const [selected, setSelected] = useState<Square | null>(null);
   const [transport, setTransport] = useState<Transport | null>(null);
@@ -284,6 +334,7 @@ function Editor() {
   const [picker, setPicker] = useState<MoveInput | null>(null);
   const [boardOnly, setBoardOnly] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(() => !!rememberedCapture());
   const [hint, setHint] = useState(false);
   const [puzzleMode, setPuzzleMode] = useState(false);
   const capture = useRef<CaptureWindow | null>(null);
@@ -291,6 +342,7 @@ function Editor() {
     undefined,
   );
   const [tab, setTab] = useState<"line" | "layer">("line");
+  const [previewSize, setPreviewSize] = useState(43);
   const [panelSide, setPanelSide] = useState<"left" | "right">(() => {
     try {
       return localStorage.getItem("obs-board-panel-side") === "left"
@@ -331,7 +383,7 @@ function Editor() {
 
   const send = () => {
     const target = capture.current;
-    if (!target?.ready || target.window.closed) return;
+    if (!target?.ready || target.window.closed || restoring.current) return;
     const { project, transport, hint } = displayRef.current;
     const previous = target.lastProject;
     const update: CaptureUpdate = {
@@ -353,33 +405,64 @@ function Editor() {
     );
     target.lastProject = project;
   };
-  useEffect(send, [display]);
+  useEffect(send, [display, draftState === "loading"]);
   useEffect(() => {
     const onCaptureMessage = (event: MessageEvent) => {
-      const target = capture.current;
+      let target = capture.current;
+      const { type, session, direction } = event.data ?? {};
+      if (
+        !target &&
+        (type === "obs-board-ready" || type === "obs-board-heartbeat") &&
+        session &&
+        session === rememberedCapture() &&
+        event.source &&
+        "closed" in event.source
+      ) {
+        target = {
+          window: event.source as Window,
+          session,
+          ready: false,
+          lastSeen: Date.now(),
+        };
+        capture.current = target;
+      }
       if (
         !target ||
         event.source !== target.window ||
-        event.data?.session !== target.session
+        session !== target.session
       )
         return;
-      if (event.data.type === "obs-board-ready") {
-        target.ready = true;
-        delete target.lastProject;
-        setConnected(true);
-        send();
-      } else if (target.ready && event.data.type === "obs-board-step") {
-        const direction = event.data.direction;
-        if (direction === -1 || direction === 1)
-          captureStep.current?.(direction);
+      if (type === "obs-board-ready" || type === "obs-board-heartbeat") {
+        target.lastSeen = Date.now();
+        if (type === "obs-board-ready" || !target.ready) {
+          target.ready = true;
+          delete target.lastProject;
+          setConnected(true);
+          setReconnecting(false);
+          send();
+        }
+      } else if (
+        target.ready &&
+        type === "obs-board-step" &&
+        (direction === -1 || direction === 1)
+      ) {
+        captureStep.current?.(direction);
       }
     };
     const timer = setInterval(() => {
-      if (capture.current?.window.closed) {
+      const target = capture.current;
+      if (!target) return;
+      if (target.window.closed) {
         capture.current = null;
+        rememberCapture(null);
         setConnected(false);
+        setReconnecting(false);
+      } else if (Date.now() - target.lastSeen > connectionTimeoutMs) {
+        target.ready = false;
+        setConnected(false);
+        setReconnecting(true);
       }
-    }, 750);
+    }, heartbeatMs);
     window.addEventListener("message", onCaptureMessage);
     return () => {
       clearInterval(timer);
@@ -387,12 +470,13 @@ function Editor() {
     };
   }, []);
   function openCapture() {
-    if (capture.current && !capture.current.window.closed) {
-      capture.current.window.focus();
+    const current = capture.current;
+    if (current?.ready && !current.window.closed) {
+      current.window.focus();
       send();
       return;
     }
-    const token = newId();
+    const token = current?.session ?? rememberedCapture() ?? newId();
     const url = new URL(location.href);
     url.hash = new URLSearchParams({ capture: token }).toString();
     const opened = window.open(
@@ -407,15 +491,23 @@ function Editor() {
       );
       return;
     }
-    capture.current = { window: opened, session: token, ready: false };
+    rememberCapture(token);
+    capture.current = {
+      window: opened,
+      session: token,
+      ready: false,
+      lastSeen: Date.now(),
+    };
+    setReconnecting(true);
     setStatus(
       "Capture window opened. Select OBS Chess Board — Capture in OBS Window Capture.",
     );
   }
 
-  function set(next: Project) {
+  function set(next: Project, unsaved = dirty) {
     projectRef.current = next;
     setProject(next);
+    void saveDraft({ project: next, dirty: unsaved }, setDraftState);
   }
   function edit(change: (draft: Project) => void) {
     try {
@@ -464,8 +556,9 @@ function Editor() {
             ? updated.find((clip) => clip.node.id === current.clipId)
             : undefined;
           if (current.clipId && !currentClip) return null;
-          const from = currentClip?.start ?? 0;
-          const to = currentClip?.end ?? updated.at(-1)!.end;
+          const range = current.range && recordingRange(updated, current.range);
+          const from = currentClip?.start ?? range?.from ?? 0;
+          const to = currentClip?.end ?? range?.to ?? updated.at(-1)!.end;
           if (current.from === from && current.to === to) return current;
           const now = Date.now();
           const previousTime = timed(current, now);
@@ -481,7 +574,7 @@ function Editor() {
           };
         });
       }
-      set(draft);
+      set(draft, true);
       setDirty(true);
       setError("");
     } catch (cause) {
@@ -516,7 +609,10 @@ function Editor() {
         ...current.assets.filter((asset) => packImages.has(asset.id)),
       );
     }
-    set(next);
+    set(next, false);
+    setAnchorOverlay(null);
+    setInspectedOverlay(undefined);
+    setRangeOpen(false);
     setPast([]);
     setFuture([]);
     setTab("line");
@@ -541,7 +637,8 @@ function Editor() {
       setFuture([...future, project]);
       setPast(past.slice(0, -1));
     }
-    set(next);
+    set(next, true);
+    setAnchorOverlay(null);
     setDirty(true);
     setTransport(null);
     setSelected(null);
@@ -563,8 +660,9 @@ function Editor() {
       setTransport(null);
       setSelected(null);
       setHint(false);
+      setAnchorOverlay(null);
     },
-    [line, project.nodes],
+    [line, project.nodes, dirty],
   );
   function step(direction: -1 | 1) {
     const current = projectRef.current;
@@ -584,17 +682,21 @@ function Editor() {
       ];
     if (next.id !== shown || transport) select(next.id);
   }
-  function play(audition?: (typeof clips)[number]) {
+  function play(
+    audition?: (typeof clips)[number],
+    range?: ReturnType<typeof recordingRange>,
+  ) {
     if (!total) return;
     setSelected(null);
     setHint(false);
     setTransport({
-      from: audition?.start ?? 0,
-      to: audition?.end ?? total,
-      at: audition?.start ?? 0,
+      from: audition?.start ?? range?.from ?? 0,
+      to: audition?.end ?? range?.to ?? total,
+      at: audition?.start ?? range?.from ?? 0,
       epoch: Date.now(),
       run: ++run.current,
       clipId: audition?.node.id,
+      range: range?.ids,
     });
   }
   function seekMove(local: number) {
@@ -673,6 +775,28 @@ function Editor() {
   }
 
   function onBoard(from: Square, to: Square, action: "move" | "mark") {
+    if (anchorOverlay) {
+      if (action !== "move") return;
+      const overlay = node.overlays.find((item) => item.id === anchorOverlay);
+      if (overlay) {
+        editNode((step) => {
+          const item = step.overlays.find(
+            (entry) => entry.id === anchorOverlay,
+          );
+          if (item) {
+            item.square = to;
+            validateMemeHold(step);
+          }
+        });
+        seekMove(
+          phaseStart(node, overlay.phase) +
+            overlay.offset +
+            overlay.duration / 2,
+        );
+      }
+      setAnchorOverlay(null);
+      return;
+    }
     setTransport(null);
     const markType =
       action === "mark"
@@ -736,7 +860,8 @@ function Editor() {
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (boardOnly) setBoardOnly(false);
+        if (anchorOverlay) setAnchorOverlay(null);
+        else if (boardOnly) setBoardOnly(false);
         else setSelected(null);
         return;
       }
@@ -783,7 +908,7 @@ function Editor() {
   const visibleNode =
     frame.clip &&
     frameNode?.parent &&
-    frame.clip.time < phaseStart(frameNode.motion, "On landing")
+    frame.clip.time < phaseStart(frameNode, "On landing")
       ? project.nodes.find((item) => item.id === frameNode.parent)
       : frameNode;
   const copyFen = async () => {
@@ -814,7 +939,11 @@ function Editor() {
       </main>
     );
   return (
-    <div className="app">
+    <div
+      className="app"
+      data-editor-tab={tab}
+      style={{ "--preview-size": previewSize + "dvh" } as React.CSSProperties}
+    >
       <header className="topbar">
         <div className="identity">
           <span aria-hidden="true" className="logo">
@@ -845,13 +974,18 @@ function Editor() {
                 "application/json",
               );
               setDirty(false);
+              void saveDraft({ project, dirty: false }, setDraftState);
               setStatus("Project saved with its local media.");
             }}
           >
             Save project
           </button>
           <button className="primary" onClick={openCapture}>
-            {connected ? "Focus capture view" : "Open capture view"}
+            {connected
+              ? "Focus capture view"
+              : reconnecting
+                ? "Reconnect capture"
+                : "Open capture view"}
           </button>
         </div>
         <input
@@ -879,7 +1013,11 @@ function Editor() {
           <div className="stage-heading">
             <div>
               <span className="eyebrow">
-                {connected ? "● Capture connected" : "Board editor"}
+                {connected
+                  ? "● Capture connected"
+                  : reconnecting
+                    ? "Capture disconnected"
+                    : "Board editor"}
               </span>
               <h2>{project.title}</h2>
             </div>
@@ -889,13 +1027,34 @@ function Editor() {
               </button>
               <button onClick={flip}>Flip board</button>
               <button onClick={() => setBoardOnly(true)}>Board only</button>
+              {tab === "layer" && (
+                <label className="preview-size">
+                  Preview size
+                  <input
+                    type="range"
+                    min={24}
+                    max={64}
+                    value={previewSize}
+                    onChange={(event) =>
+                      setPreviewSize(event.target.valueAsNumber)
+                    }
+                  />
+                </label>
+              )}
             </div>
           </div>
+          {anchorOverlay && (
+            <div className="pick-anchor" role="status">
+              Click a square to place the meme · Esc to cancel
+            </div>
+          )}
           <div className="board-wrap">
             <Board
               project={project}
               frame={frame}
-              interactive={!playing}
+              interactive={!playing || !!anchorOverlay}
+              pickSquare={!!anchorOverlay}
+              showBounds={tab === "layer" && !playing}
               selected={selected}
               legal={legal}
               onBoard={onBoard}
@@ -950,38 +1109,22 @@ function Editor() {
             </span>
           </div>
           {clip ? (
-            <section className="timeline card" aria-label="Move timeline">
-              <div className="timeline-heading">
-                <h2>
-                  {node.san} <small>· {node.motion.preset}</small>
-                </h2>
-                <button onClick={() => play(clip)}>Play this move</button>
-              </div>
-              <div className="phase-row">
-                {phases.map((phase) => (
-                  <button
-                    key={phase}
-                    onClick={() => seekMove(phaseStart(node.motion, phase))}
-                  >
-                    <strong>{phase}</strong>
-                    <small>{seconds(phaseStart(node.motion, phase))}</small>
-                  </button>
-                ))}
-              </div>
-              <input
-                type="range"
-                aria-label="Seek selected move"
-                min="0"
-                step="1"
-                max={clipDuration(node)}
-                value={
-                  transport
-                    ? Math.max(0, Math.min(clipDuration(node), at - clip.start))
-                    : clipDuration(node)
-                }
-                onChange={(e) => seekMove(e.target.valueAsNumber)}
-              />
-            </section>
+            <MoveTimeline
+              node={node}
+              assets={project.assets}
+              localTime={
+                transport
+                  ? Math.max(0, Math.min(clipDuration(node), at - clip.start))
+                  : clipDuration(node)
+              }
+              seek={seekMove}
+              play={() => play(clip)}
+              editNode={editNode}
+              inspect={(overlayId) => {
+                setInspectedOverlay(overlayId);
+                setTab("layer");
+              }}
+            />
           ) : (
             <div className="card start-tools button-row">
               <button
@@ -1015,6 +1158,19 @@ function Editor() {
           <p className="notice" role="status">
             {status}
           </p>
+          <small
+            className="draft-badge"
+            data-draft-state={draftState}
+            aria-label="Draft recovery status"
+          >
+            {draftState === "saved"
+              ? "Draft saved locally"
+              : draftState === "saving"
+                ? "Saving draft…"
+                : draftState === "unavailable"
+                  ? "Draft storage unavailable. Save project to keep a copy."
+                  : ""}
+          </small>
           {error && (
             <p className="error" role="alert">
               {error}
@@ -1117,6 +1273,38 @@ function Editor() {
                   active={visibleNode ?? node}
                   onSelect={select}
                 />
+                <button
+                  disabled={!clips.length}
+                  aria-expanded={rangeOpen}
+                  onClick={() => setRangeOpen(!rangeOpen)}
+                >
+                  Record range
+                </button>
+                {rangeOpen && (
+                  <RecordRange
+                    clips={clips}
+                    project={project}
+                    selected={node}
+                    setRange={(range) =>
+                      edit((draft) => {
+                        draft.range = range;
+                      })
+                    }
+                    playRange={(range) => play(undefined, range)}
+                    setCue={(cue) =>
+                      editNode((step) => {
+                        step.cue = cue;
+                      })
+                    }
+                    exportCues={(content) =>
+                      download(
+                        fileName + "-OBS-cues.txt",
+                        content,
+                        "text/plain",
+                      )
+                    }
+                  />
+                )}
                 <div className="variation-list">
                   {project.nodes.filter((item) => item.parent === node.id)
                     .length > 1 && (
@@ -1211,6 +1399,12 @@ function Editor() {
               tool={tool}
               setTool={setTool}
               report={setError}
+              inspectedOverlay={inspectedOverlay}
+              pickSquare={(id) => {
+                setAnchorOverlay(id);
+                setInspectedOverlay(id);
+                setTransport(null);
+              }}
               copyMarks={() => {
                 clipboard.current = structuredClone(node.marks);
                 setStatus("Copied marks from this step.");

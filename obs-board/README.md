@@ -4,11 +4,11 @@ Save [obs-chess-board.html](obs-chess-board.html) to your computer and double-cl
 
 ## Make a short
 
-1. The editable knight fork opens on startup. Try **Reveal hint**, then **Reveal solution**. For your own puzzle, choose **Paste FEN or PGN**, paste a position and play the solution on the board. You can also open **Position editor** to place pieces yourself.
+1. The editable knight fork opens on first launch. Later launches recover the last local draft. Try **Reveal hint**, then **Reveal solution**. For your own puzzle, choose **Paste FEN or PGN**, paste a position and play the solution on the board. You can also open **Position editor** to place pieces yourself.
 2. Click a move and open **Marks & effects**. Right-drag between squares to draw an arrow or right-click a square to fill it. Select **Circle** to mark a square with a ring. Expand a mark or overlay to adjust its placement and timing. For a meme before the move, choose **Starting square** and **Before move**.
-3. Choose a motion and an optional follow-up. Use **Play this move** or drag the move’s timeline to inspect a frame. **Fine-tune timing and motion** includes the before and after holds for leaving room to narrate. A mark assigned to **On landing** or **After move** gets a brief display window even when the after hold is zero.
+3. Choose a motion and an optional follow-up. Open **Marks & effects** to keep the preview visible while scrolling the inspector. Use **Play this move**, click a track to preview its cue, or drag the playhead to inspect a frame. **Fine-tune timing and motion** includes the before and after holds for leaving room to narrate. A mark assigned to **On landing** or **After move** gets a brief display window even when the after hold is zero.
 4. Click **Open capture view**, then step or play from the editor. The capture window follows the editor, including appearance, hints, playback and pauses. If the browser blocks the popup, use **Board only** in a regular browser window and press Esc to return to editing.
-5. **Save project** stores all authored variations and visuals, including the local media. To revisit a branch, select its parent position and choose the continuation under **Variations**.
+5. **Save project** stores all authored variations and visuals, including the local media. PGN import keeps main lines and nested variations. To revisit a branch, select its parent position and choose the continuation under **Variations**.
 
 After you paste a PGN, click any move in the numbered White and Black columns. The current move stays visible as you navigate. Scroll down over the board to advance a move and scroll up to go back. The wheel works in the editor and the capture window. You can also use the left and right arrow keys. On wide screens, use **Move panel** to place the tools and moves on either side. Space plays or pauses. Ctrl+Z undoes edits and Ctrl+Shift+Z redoes them. The board accepts clicks and drags for moves. **Appearance** starts with green and cream squares and the bundled Neo pieces. Choose Neo, Cburnett, Merida, or a local pack. With **Black piece set**, you can match White or pick a different set. Square colors and piece artwork are independent, and new PGNs keep the current appearance. To add your own artwork, select twelve local PNG, JPEG, WebP or GIF images in **Import local piece pack**. Name them `wK`, `wQ`, `wR`, `wB`, `wN`, `wP` and their `b` counterparts, with image extensions. [Neo artwork notice](NEO-ARTWORK-NOTICE.txt)
 
@@ -21,10 +21,12 @@ Choose a move, open **Marks & effects**, then click **Reaction GIFs → Browse r
 Select a move and open **Marks & effects → Reaction GIFs**. Choose **New meme style** before adding a local image or GIF. Open an existing overlay to change its **Square style**.
 
 - **Replace piece** clips the artwork to one square and hides the piece while the meme plays. The piece returns when the overlay ends.
-- **Spill past square** extends the artwork into neighboring squares. Adjust **Spill size** from 100% to 225% and use **Hide piece during spill** if you want the graphic to replace the piece. Transparent GIFs and PNGs let the board show through around the artwork.
+- **Spill past square** extends the artwork into neighboring squares. Adjust **Spill size**, **Horizontal spill offset**, and **Vertical spill offset**. Use **Hide piece during spill** if you want the graphic to replace the piece. The editor outlines the anchor square, artwork, and capture boundary while you pause on the overlay. Transparent GIFs and PNGs let the board show through around the artwork.
 - **Layer on top** keeps the original square overlay behavior. Existing saved overlays still open with their original placement.
 
-New GIF uploads play one cycle by default, up to 12 seconds. A before-move square meme extends the hold if it needs more time to finish. Click **Play this move** to watch the whole sequence. The board’s outer edge crops any spillover. GIFs have no audio, so use OBS for sound effects.
+New GIF uploads play one cycle by default, up to 12 seconds. A before-move square meme extends the effective hold if it needs more time to finish. Trimming or deleting it removes the extra time while preserving the authored **Before hold**. Older projects keep their previously saved hold values. Click **Play this move** to watch the whole sequence. The board’s outer edge crops any spillover. GIFs have no audio, so use OBS for sound effects.
+
+Use **Pick square on board** in the overlay to place it directly on a square. The visual timeline has rows for motion, memes, and the follow-up effect. Drag a meme or follow-up to adjust its phase offset, or drag the handle at the right edge to trim it. The handle also accepts Left and Right arrows in 10 ms steps. **Preview size** adjusts the workspace preview. The separate capture window shows the board at its own size.
 
 **Ghost trail** is a main motion that leaves fading copies of the travelling piece. **Board ripple**, **Impact streaks**, **Target lock**, **Capture sparks**, **Spotlight** and **Confetti** are follow-ups that you can combine with any motion. Choose one to preview it on the board. Adjust color, spread, intensity, delay and duration under **Fine-tune timing and motion**.
 
@@ -35,7 +37,7 @@ The reaction art is original. The queen and en passant ideas draw on public comm
 1. In OBS, duplicate **01 | Shorts - Board + Facecam** and keep its **1080 × 1920** portrait canvas.
 2. Open the board’s capture window. In the duplicate scene, add a **Window Capture** source and select **OBS Chess Board — Capture**. Resize the browser window toward a square, then crop away browser borders and any black margins. Reset or recalibrate the previous website source’s crop and zoom for this window.
 3. In **Edit Transform**, fit the cropped board to **752 × 752** at **X 164, Y 334**. Keep the facecam at **752 × 423**, **X 164, Y 1209**, and keep the existing mic and camera sources.
-4. Start recording in OBS. Step through the puzzle in the editor or click **Play sequence**. If you close the capture window, choose **Open capture view** again to reconnect it.
+4. Start recording in OBS. Step through the puzzle in the editor, click **Play sequence**, or open **Moves & puzzle → Record range** to set inclusive start and end moves. Check the runtime, add optional narration notes, and use **Replay range**. The downloadable cue sheet lists times relative to the start of the range. The capture window reconnects to the editor after a refresh. If the connection drops, use **Reconnect capture**.
 
 | Source | X | Y | Width | Height |
 | --- | ---: | ---: | ---: | ---: |
@@ -44,11 +46,11 @@ The reaction art is original. The queen and en passant ideas draw on public comm
 
 ## Transfer chess data to Chess Animation Studio
 
-**Copy FEN** takes the selected position. **Export PGN** saves the active line and includes setup tags for custom starting positions. PGN import reads the main line. Use the saved `.obsboard.json` project for alternate lines, marks, motion, overlays and custom artwork. Chess Animation Studio can use the FEN and PGN through its existing import workflow. A future Studio frame adapter can use the following browser API.
+**Copy FEN** takes the selected position. **Export PGN** saves the active line and includes setup tags for custom starting positions. PGN import keeps nested variations. PGN export uses the line you selected. Use the saved `.obsboard.json` project for alternate lines, marks, motion, overlays and custom artwork. Chess Animation Studio can use the FEN and PGN through its existing import workflow. A future Studio frame adapter can use the following browser API.
 
 - `window.obsChessBoard.getTimeline()` returns the active line’s duration in milliseconds and the `id`, `san`, `start` and `end` of each move.
 - `window.obsChessBoard.renderAt(ms)` pauses at a clamped time in the active line. Allow the browser to paint the next frame before taking a screenshot. When seeking into an image overlay for the first time, allow its image to load and the GIF frames to decode. The capture popup receives the same seek.
-- GIF frame seeking uses the browser’s `ImageDecoder` for up to 150 frames. Other GIFs use native browser playback. With that fallback, exact seeking, pause, and disabling the embedded loop depend on the browser. Local images are limited to 4 MiB each and projects to 20 million characters of embedded image data.
+- GIF frame seeking uses the browser’s `ImageDecoder` to load frames on demand. Browsers without that decoder show a still preview. Current Chrome or Edge supports frame-accurate playback. Local images are limited to 4 MiB each and projects to 20 million characters of embedded image data.
 
 ## Build and verify
 
@@ -63,3 +65,7 @@ node obs-board/smoke.mjs
 ```
 
 The smoke test opens the generated file via `file://` with networking disabled. It also runs with `OBS_BOARD_TEST_ELECTRON=1` on a graphical desktop using the repository’s Electron Chromium. The HTML includes the artwork and dependency notices. To regenerate the original sticker art, run `python obs-board/reactions/generate.py` with Pillow and DejaVu Sans installed.
+
+## Desktop implementation
+
+The browser build uses the shared project model and playback clock. Draft storage, capture-session bookkeeping, and GIF decoding live in dedicated modules. A future Electron package can reuse the renderer and project files, provide native draft storage, and host the clean capture view in a dedicated window. The current release opens as a self-contained HTML file.

@@ -407,7 +407,7 @@ try {
   );
   const reactionProject = JSON.parse(await readFile(reactionSave, "utf8"));
   const authoredMove = reactionProject.nodes[1];
-  assert.equal(authoredMove.motion.before, 700);
+  assert.equal(authoredMove.motion.before, 220);
   assert.equal(authoredMove.motion.preset, "Ghost trail");
   assert.equal(authoredMove.motion.follow, "Confetti");
   assert.equal(authoredMove.motion.accentColor, "#65cdec");
@@ -422,9 +422,11 @@ try {
   assert.equal(reactionProject.assets.length, 2);
 
   await page.getByLabel("Open board project file").setInputFiles(reactionSave);
-  await expect(page.getByRole("status")).toHaveText("Project opened.");
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
   const landingMs =
-    authoredMove.motion.before + authoredMove.motion.travel + 160;
+    Math.max(authoredMove.motion.before, 700) +
+    authoredMove.motion.travel +
+    160;
   await page.evaluate((ms) => window.obsChessBoard.renderAt(ms), landingMs);
   await expect(reopened.locator(".media-overlay")).toHaveCount(1);
   const visualEffect = reopened.locator('[data-follow-effect="Confetti"]');
@@ -590,7 +592,7 @@ try {
   await button("Stop").click();
   const styleSave = await download("Save project", "style-mix.obsboard.json");
   await page.getByLabel("Open board project file").setInputFiles(styleSave);
-  await expect(page.getByRole("status")).toHaveText("Project opened.");
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
   await expect(board.locator('[data-piece="e4"]')).toHaveAttribute(
     "data-piece-set",
     "Neo",
@@ -626,9 +628,12 @@ try {
     .locator("summary")
     .filter({ hasText: "Fine-tune timing and motion" })
     .click();
-  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("460");
+  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("220");
   await page.getByLabel("Before hold (ms)").fill("0");
-  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("460");
+  await expect(page.getByLabel("Before hold (ms)")).toHaveValue("0");
+  await expect(
+    page.getByText("Meme extends the total before-move hold to 0.46 s."),
+  ).toBeVisible();
 
   await page.getByLabel("Seek selected move").fill("460");
   await expect(replaceOverlay).toHaveCount(0);
@@ -640,11 +645,9 @@ try {
     "1",
   );
 
-  const originalMeme = page
-    .locator(".layer-list details")
-    .filter({
-      has: page.locator("summary").filter({ hasText: /^fork\.gif/i }),
-    });
+  const originalMeme = page.locator(".layer-list details").filter({
+    has: page.locator("summary").filter({ hasText: /^fork\.gif/i }),
+  });
   await originalMeme.locator("summary").click();
   await originalMeme
     .getByRole("button", { name: "Remove overlay", exact: true })
@@ -686,11 +689,9 @@ try {
   await expect(spill).toBeVisible();
   await expect(sourcePiece).toHaveCSS("opacity", "1");
   assert.equal(await spill.evaluate((node) => node.style.width), "18.125%");
-  const spillOptions = page
-    .locator(".layer-list details")
-    .filter({
-      has: page.locator("summary").filter({ hasText: /^burst\.png/i }),
-    });
+  const spillOptions = page.locator(".layer-list details").filter({
+    has: page.locator("summary").filter({ hasText: /^burst\.png/i }),
+  });
   await spillOptions.locator("summary").click();
   await spillOptions.getByLabel("Spill size (% of square)").fill("190");
   await spillOptions.getByLabel("Hide piece during spill").check();
@@ -712,13 +713,238 @@ try {
   assert.equal(savedMeme.nodes[1].overlays[0].spillScale, 190);
   assert.equal(savedMeme.nodes[1].overlays[0].hidePiece, true);
   await page.getByLabel("Open board project file").setInputFiles(memeSave);
-  await expect(page.getByRole("status")).toHaveText("Project opened.");
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
   await page.evaluate(() => window.obsChessBoard.renderAt(240));
   await expect(spill).toBeVisible();
   await expect(sourcePiece).toHaveCSS("opacity", "0");
   await page.evaluate(() => window.obsChessBoard.renderAt(700));
   await expect(spill).toHaveCount(0);
   await expect(sourcePiece).toHaveCSS("opacity", "1");
+
+  // Imported nested branches remain editable and the range is relative to the chosen branch.
+  await position(
+    '[Event "Record a lesson"]\n\n1. e4 (1. d4 d5 (1... Nf6) 2. c4) e5 2. Nf3 *',
+  );
+  await expect(
+    page.getByRole("heading", { name: "Record a lesson" }),
+  ).toBeVisible();
+  await page
+    .locator(".variation-list")
+    .getByRole("button", { name: "d4", exact: true })
+    .click();
+  await expect(
+    moves.getByRole("button", { name: "d5", exact: true }),
+  ).toBeVisible();
+  await page
+    .locator(".variation-list")
+    .getByRole("button", { name: "Nf6", exact: true })
+    .click();
+  await expect(
+    moves.getByRole("button", { name: "Nf6", exact: true }),
+  ).toHaveAttribute("aria-current", "step");
+  await button("First position").click();
+
+  await page
+    .locator(".variation-list")
+    .getByRole("button", { name: "e4", exact: true })
+    .click();
+  await expect(
+    moves.getByRole("button", { name: "e5", exact: true }),
+  ).toBeVisible();
+  await moves.getByRole("button", { name: "e5", exact: true }).click();
+  await button("Record range").click();
+  await page.getByLabel("Start move").selectOption({ label: "2. e5" });
+  await page.getByLabel("End move").selectOption({ label: "2. e5" });
+  await page.getByLabel("Narration cue for e5").fill("Explain the centre pawn");
+  await page.getByText("Cue sheet", { exact: true }).click();
+  await expect(page.locator(".record-cues")).toContainText("0.00 s");
+  await expect(page.locator(".record-cues")).toContainText(
+    "Explain the centre pawn",
+  );
+  await expect(page.getByLabel("Range runtime")).toHaveText("1.16 s");
+  await button("Replay range").click();
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect(captureStage).toHaveAttribute("data-playing", "false");
+  await expect(captureBoard).toHaveAttribute("data-fen", /4p3\/4P3/);
+  const cueFile = await download("Download cue sheet", "review-cues.txt");
+  assert.match(
+    await readFile(cueFile, "utf8"),
+    /0.00 s  Narration  Explain the centre pawn/,
+  );
+  await button("Stop").click();
+
+  // A 180-frame GIF must remain frozen at the selected frame and restore the manual hold after deletion.
+  await button("Marks & effects").click();
+  await page.getByRole("link", { name: "Reaction GIFs", exact: true }).click();
+  const gifHeader = Buffer.from([
+    ...Buffer.from("GIF89a"),
+    1,
+    0,
+    1,
+    0,
+    0x80,
+    0,
+    0,
+    255,
+    30,
+    30,
+    30,
+    255,
+    30,
+  ]);
+  const gifFrames = Array.from({ length: 180 }, (_, i) =>
+    Buffer.from([
+      0x21,
+      0xf9,
+      4,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0x2c,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0,
+      2,
+      2,
+      i % 2 ? 0x4c : 0x44,
+      1,
+      0,
+    ]),
+  );
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "long-test.gif",
+    mimeType: "image/gif",
+    buffer: Buffer.concat([gifHeader, ...gifFrames, Buffer.from([0x3b])]),
+  });
+  const longOverlay = page
+    .locator(".layer-list details")
+    .filter({ hasText: "long-test.gif" });
+  await longOverlay.locator("summary").click();
+  await expect(longOverlay.getByLabel("Overlay duration (ms)")).toHaveValue(
+    "7200",
+  );
+  const longImage = captureBoard.locator(".media-overlay img");
+  await page.getByLabel("Seek selected move").fill("6030");
+  await expect(longImage).toHaveAttribute("src", /^data:image\/png/);
+  const currentFrame = await longImage.getAttribute("src");
+  await page.waitForTimeout(220);
+  await expect(longImage).toHaveAttribute("src", currentFrame);
+  await page.getByLabel("Seek selected move").fill("6070");
+  await expect.poll(() => longImage.getAttribute("src")).not.toBe(currentFrame);
+  await longOverlay.getByLabel("Overlay duration (ms)").fill("150");
+  await expect(
+    page
+      .getByRole("region", { name: "Move timeline" })
+      .getByRole("button", { name: /During move/ }),
+  ).toContainText("0.22 s");
+  await longOverlay
+    .getByRole("button", { name: "Remove overlay", exact: true })
+    .click();
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.obsChessBoard.getTimeline().moves[1].end -
+        window.obsChessBoard.getTimeline().moves[1].start,
+    ),
+    1160,
+  );
+
+  await page.getByLabel("New meme style").selectOption("spill");
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "offset.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(popImage, "base64"),
+  });
+  const offsetOptions = page
+    .locator(".layer-list details")
+    .filter({ hasText: "offset.png" });
+  await offsetOptions.locator("summary").click();
+  await offsetOptions
+    .getByRole("button", { name: "Pick square on board", exact: true })
+    .click();
+  await tile("e5").click();
+  const placed = captureBoard.locator('[data-overlay-square="e5"]');
+  await expect(placed).toBeVisible();
+  const leftBefore = await placed.evaluate((el) => parseFloat(el.style.left));
+  await offsetOptions.getByLabel("Horizontal spill offset").fill("45");
+  await offsetOptions.getByLabel("Vertical spill offset").fill("-20");
+  await expect
+    .poll(() => placed.evaluate((el) => parseFloat(el.style.left)))
+    .toBe(leftBefore + 45 / 8);
+  assert.equal(
+    await captureBoard
+      .locator(".overlay-anchor-guide,.overlay-spill-guide")
+      .count(),
+    0,
+  );
+  await expect(board.locator(".overlay-anchor-guide")).toBeVisible();
+  const trim = page.getByRole("button", {
+    name: "Trim offset.png",
+    exact: true,
+  });
+  await trim.press("ArrowLeft");
+  await expect(offsetOptions.getByLabel("Overlay duration (ms)")).toHaveValue(
+    "690",
+  );
+  await trim.scrollIntoViewIfNeeded();
+  const grip = await trim.boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    grip.x + grip.width / 2 - 26,
+    grip.y + grip.height / 2,
+    { steps: 4 },
+  );
+  await page.mouse.up();
+  await expect(
+    offsetOptions.getByLabel("Overlay duration (ms)"),
+  ).not.toHaveValue("690");
+
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await page.getByRole("link", { name: "Reaction GIFs", exact: true }).click();
+  const compactBoard = await board.boundingBox();
+  assert(compactBoard.y >= 0 && compactBoard.y + compactBoard.height <= 640);
+  await page.screenshot({ path: path.join(evidence, "timeline-compact.png") });
+  await page.setViewportSize({ width: 465, height: 900 });
+  await page.getByRole("link", { name: "Reaction GIFs", exact: true }).click();
+  const phoneBoard = await board.boundingBox();
+  assert(phoneBoard.y >= 0 && phoneBoard.y + phoneBoard.height <= 900);
+  await page.setViewportSize({ width: 1366, height: 768 });
+
+  await page.screenshot({ path: path.join(evidence, "timeline-and-meme.png") });
+  // Reload the editor while the original capture window stays open.
+  await button("Moves & puzzle").click();
+  await page.getByLabel("Project title").fill("Recovered recording draft");
+  await expect(page.locator("[data-draft-state]")).toHaveAttribute(
+    "data-draft-state",
+    "saved",
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Recovered recording draft" }),
+  ).toBeVisible();
+  await expect(button("Focus capture view")).toBeVisible();
+  await button("Next position").click();
+  await expect(captureBoard.locator('[data-piece="f3"]')).toHaveAttribute(
+    "data-piece-set",
+    "Neo",
+  );
+  await button("Record range").click();
+  await expect(page.getByLabel("Range runtime")).toBeVisible();
+  await expect(
+    page.getByLabel("Start move").locator("option:checked"),
+  ).toHaveText("2. e5");
+  await expect(
+    page.getByLabel("End move").locator("option:checked"),
+  ).toHaveText("2. e5");
 
   await page.setViewportSize({ width: 465, height: 900 });
   assert((await sidebar.boundingBox()).y > (await board.boundingBox()).y);
@@ -739,7 +965,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, responsive layouts.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft and capture recovery, responsive layouts.",
   );
 } finally {
   await desktop?.close();

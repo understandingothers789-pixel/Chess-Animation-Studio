@@ -6,10 +6,12 @@ import React, {
   type PointerEvent,
 } from "react";
 import { Chess } from "chess.js";
-import { gifFrameDuration } from "./gifTiming";
+import { acquireGif, gifFrameIndex, releaseGif, type Gif } from "./gifFrames";
+import { gifFrameEnds } from "./gifTiming";
 import { FollowEffect } from "./FollowEffect";
 import { pieceImage, pieceSetFor } from "./pieces";
 import {
+  beforeHold,
   defaultSpillScale,
   defaultStyle,
   isAccentEffect,
@@ -40,76 +42,6 @@ export function pointSquare(file: number, rank: number, black: boolean) {
   ) as Square;
 }
 
-type DecodedFrame = { url: string; end: number };
-const decodedImages = new Map<string, Promise<DecodedFrame[]>>();
-const decoder = (
-  window as unknown as {
-    ImageDecoder?: {
-      new (config: { data: ArrayBuffer; type: string }): {
-        tracks: {
-          ready: Promise<void>;
-          selectedTrack: { frameCount: number } | null;
-        };
-        decode(options: { frameIndex: number }): Promise<{ image: VideoFrame }>;
-        close(): void;
-      };
-    };
-  }
-).ImageDecoder;
-
-function gifFrames(url: string) {
-  const cached = decodedImages.get(url);
-  if (cached) {
-    decodedImages.delete(url);
-    decodedImages.set(url, cached);
-    return cached;
-  }
-  decodedImages.set(
-    url,
-    (async () => {
-      if (!decoder) return [];
-      const binary = atob(url.split(",", 2)[1]);
-      const bytes = Uint8Array.from(binary, (byte) => byte.charCodeAt(0));
-      const reader = new decoder({ data: bytes.buffer, type: "image/gif" });
-      try {
-        await reader.tracks.ready;
-        const count = reader.tracks.selectedTrack?.frameCount ?? 0;
-        if (count > 150) return [];
-        const frames: DecodedFrame[] = [];
-        const canvas = document.createElement("canvas");
-        const context = canvas.getContext("2d")!;
-        let time = 0;
-        for (let i = 0; i < count; i++) {
-          const { image } = await reader.decode({ frameIndex: i });
-          try {
-            const scale = Math.min(
-              1,
-              384 / Math.max(image.displayWidth, image.displayHeight),
-            );
-            const width = Math.max(1, Math.round(image.displayWidth * scale));
-            const height = Math.max(1, Math.round(image.displayHeight * scale));
-            if (canvas.width !== width || canvas.height !== height) {
-              canvas.width = width;
-              canvas.height = height;
-            } else context.clearRect(0, 0, width, height);
-            context.drawImage(image, 0, 0, width, height);
-            time += gifFrameDuration((image.duration ?? 0) / 1000);
-            frames.push({ url: canvas.toDataURL(), end: time });
-          } finally {
-            image.close();
-          }
-        }
-        return frames;
-      } finally {
-        reader.close();
-      }
-    })().catch(() => []),
-  );
-  if (decodedImages.size > 6)
-    decodedImages.delete(decodedImages.keys().next().value!);
-  return decodedImages.get(url)!;
-}
-
 function TimedImage({
   url,
   time,
@@ -125,25 +57,44 @@ function TimedImage({
   onLoad?: () => void;
   onError?: () => void;
 }) {
-  const [decoded, setDecoded] = useState<{
-    url: string;
-    frames: DecodedFrame[];
-  }>();
-  const frames = decoded?.url === url ? decoded.frames : undefined;
+  const animated = url.startsWith("data:image/gif");
+  const gif = useRef<Gif | undefined>(undefined);
+  const ends = useMemo(
+    () => (animated ? gifFrameEnds(url) : []),
+    [url, animated],
+  );
+  const index = gifFrameIndex(ends, time, loop);
+  const [decoded, setDecoded] = useState<{ url: string; image: string }>();
   useEffect(() => {
-    if (!url.startsWith("data:image/gif")) return;
-    let live = true;
-    void gifFrames(url).then((result) => {
-      if (live) setDecoded({ url, frames: result });
-    });
+    if (!animated) return;
+    const active = acquireGif(url);
+    gif.current = active;
     return () => {
-      live = false;
+      gif.current = undefined;
+      releaseGif(active);
     };
-  }, [url]);
-  const end = frames?.at(-1)?.end ?? 0;
-  const at = end && loop ? time % end : time;
-  const source =
-    (frames?.find((frame) => at < frame.end) ?? frames?.at(-1))?.url ?? url;
+  }, [animated, url]);
+  useEffect(() => {
+    if (!gif.current) return;
+    let active = true;
+    void gif.current.frame(index).then(
+      (image) => {
+        if (active) setDecoded({ url, image });
+      },
+      () => {
+        if (active) onError?.();
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [url, index]);
+  const source = animated
+    ? decoded?.url === url
+      ? decoded.image
+      : undefined
+    : url;
+  if (!source) return null;
   return (
     <img
       alt=""
@@ -171,10 +122,14 @@ export function Board({
   legal = [],
   onBoard,
   onWheelStep,
+  pickSquare,
+  showBounds,
 }: {
   project: Project;
   frame: Frame;
   interactive?: boolean;
+  pickSquare?: boolean;
+  showBounds?: boolean;
   selected?: Square | null;
   legal?: Square[];
   onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
@@ -189,12 +144,13 @@ export function Board({
   const parent = animated?.parent ? lookup.get(animated.parent) : undefined;
   const time = frame.clip?.time ?? 0;
   const motion = animated?.motion;
-  const landing = motion ? motion.before + motion.travel : 0;
+  const hold = animated ? beforeHold(animated) : 0;
+  const landing = motion ? hold + motion.travel : 0;
   const travelling = !!(
     motion &&
     parent &&
     animated?.move &&
-    time >= motion.before &&
+    time >= hold &&
     time < landing
   );
   const current =
@@ -210,16 +166,16 @@ export function Board({
   const black = project.style.orientation === "black";
   const positionOf = (sq: Square) => squarePoint(sq, black);
   const moving = animated?.move;
-  const raw = travelling && motion ? (time - motion.before) / motion.travel : 0;
+  const raw = travelling && motion ? (time - hold) / motion.travel : 0;
   const progress = motion ? ease(raw, motion.easing) : 0;
   const arc = Math.sin(raw * Math.PI);
   const phase = motion
     ? phases[
-        time < motion.before
+        time < hold
           ? 0
           : time < landing
             ? 1
-            : time < phaseStart(motion, "After move")
+            : time < phaseStart(animated!, "After move")
               ? 2
               : 3
       ]
@@ -325,8 +281,7 @@ export function Board({
 
   const overlays =
     animated?.overlays.flatMap((overlay) => {
-      const local =
-        time - phaseStart(animated.motion, overlay.phase) - overlay.offset;
+      const local = time - phaseStart(animated, overlay.phase) - overlay.offset;
       const url = assets.get(overlay.asset);
       if (!url || local < 0 || local >= overlay.duration) return [];
       const anchor =
@@ -376,6 +331,7 @@ export function Board({
     <div
       ref={boardElement}
       className="board"
+      data-pick-square={pickSquare || undefined}
       data-fen={current.fen}
       aria-label="Chessboard"
       style={
@@ -578,6 +534,9 @@ export function Board({
               />
             );
           })()}
+        {showBounds && overlays.some((entry) => entry.mode === "spill") && (
+          <div className="overlay-capture-guide" aria-hidden="true" />
+        )}
         {overlays.map(({ overlay, url, square, local, opacity, mode }) => {
           const [x, y] = square ? positionOf(square) : [0, 0];
           const size = !square
@@ -587,29 +546,51 @@ export function Board({
               : 12.5;
           const spillOffset = mode === "spill" ? (size - 12.5) / 2 : 0;
           return (
-            <div
-              className="media-overlay"
-              key={overlay.id + ":" + frame.clip?.run}
-              data-overlay={overlay.id}
-              data-overlay-mode={mode}
-              data-overlay-square={square}
-              style={{
-                left: `${x * 12.5 - spillOffset}%`,
-                top: `${y * 12.5 - spillOffset}%`,
-                width: `${size}%`,
-                height: `${size}%`,
-                opacity,
-              }}
-            >
-              <TimedImage
-                url={url}
-                time={local}
-                loop={overlay.loop}
-                fit={overlay.fit}
-                onLoad={() => updateAssetLoad(overlay.asset, url, true)}
-                onError={() => updateAssetLoad(overlay.asset, url, false)}
-              />
-            </div>
+            <React.Fragment key={overlay.id + ":" + frame.clip?.run}>
+              {showBounds && square && (
+                <>
+                  <div
+                    className="overlay-anchor-guide"
+                    aria-hidden="true"
+                    style={{ left: `${x * 12.5}%`, top: `${y * 12.5}%` }}
+                  />
+                  {mode === "spill" && (
+                    <div
+                      className="overlay-spill-guide"
+                      aria-hidden="true"
+                      style={{
+                        left: `${x * 12.5 - spillOffset + (overlay.shiftX ?? 0) / 8}%`,
+                        top: `${y * 12.5 - spillOffset + (overlay.shiftY ?? 0) / 8}%`,
+                        width: `${size}%`,
+                        height: `${size}%`,
+                      }}
+                    />
+                  )}
+                </>
+              )}
+              <div
+                className="media-overlay"
+                data-overlay={overlay.id}
+                data-overlay-mode={mode}
+                data-overlay-square={square}
+                style={{
+                  left: `${x * 12.5 - spillOffset + (mode === "spill" ? (overlay.shiftX ?? 0) / 8 : 0)}%`,
+                  top: `${y * 12.5 - spillOffset + (mode === "spill" ? (overlay.shiftY ?? 0) / 8 : 0)}%`,
+                  width: `${size}%`,
+                  height: `${size}%`,
+                  opacity,
+                }}
+              >
+                <TimedImage
+                  url={url}
+                  time={local}
+                  loop={overlay.loop}
+                  fit={overlay.fit}
+                  onLoad={() => updateAssetLoad(overlay.asset, url, true)}
+                  onError={() => updateAssetLoad(overlay.asset, url, false)}
+                />
+              </div>
+            </React.Fragment>
           );
         })}
       </div>

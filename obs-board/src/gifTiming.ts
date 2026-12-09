@@ -5,8 +5,8 @@ export function gifFrameDuration(milliseconds: number) {
 }
 
 /** Read one GIF cycle's timing from its block headers without decoding pixels. */
-export function memeDuration(url: string) {
-  if (!url.startsWith("data:image/gif;base64,")) return defaultMemeDuration;
+export function gifFrameEnds(url: string): number[] {
+  if (!url.startsWith("data:image/gif;base64,")) return [];
 
   const data = atob(url.slice(url.indexOf(",") + 1));
   const byte = (i: number) => data.charCodeAt(i);
@@ -15,6 +15,7 @@ export function memeDuration(url: string) {
   let offset = 13 + colorTableLength(byte(10));
   let delay = gifFrameDuration(0);
   let duration = 0;
+  const ends: number[] = [];
   const skipBlocks = () => {
     while (offset < data.length) {
       const size = byte(offset++);
@@ -25,10 +26,7 @@ export function memeDuration(url: string) {
 
   while (offset < data.length) {
     const marker = byte(offset++);
-    if (marker === 0x3b)
-      return duration
-        ? Math.max(50, Math.min(12000, duration))
-        : defaultMemeDuration;
+    if (marker === 0x3b) return ends;
 
     if (marker === 0x21) {
       const kind = byte(offset++);
@@ -42,8 +40,14 @@ export function memeDuration(url: string) {
       offset++; // LZW minimum code size
       skipBlocks();
       duration += delay;
+      ends.push(duration);
       delay = gifFrameDuration(0);
     } else break;
   }
-  return defaultMemeDuration;
+  return [];
+}
+
+export function memeDuration(url: string) {
+  const total = gifFrameEnds(url).at(-1);
+  return total ? Math.max(50, Math.min(12000, total)) : defaultMemeDuration;
 }

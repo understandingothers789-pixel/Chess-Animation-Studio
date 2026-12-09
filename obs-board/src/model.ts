@@ -5,6 +5,7 @@ import {
   type Move,
   type Square,
 } from "chess.js";
+import { parse as parsePgn } from "chess.js/src/pgn.js";
 import { z } from "zod";
 
 export const phases = [
@@ -51,6 +52,8 @@ const overlaySchema = z.object({
   mode: z.enum(["layer", "replace", "spill"]).optional(),
   spillScale: z.number().int().min(100).max(225).optional(),
   hidePiece: z.boolean().optional(),
+  shiftX: z.number().int().min(-100).max(100).optional(),
+  shiftY: z.number().int().min(-100).max(100).optional(),
 });
 export const presetNames = [
   "Slide",
@@ -148,6 +151,7 @@ const nodeSchema = z.object({
   marks: z.array(markSchema).max(100),
   overlays: z.array(overlaySchema).max(16),
   motion: motionSchema,
+  cue: z.string().max(250).optional(),
 });
 const assetSchema = z.object({
   id,
@@ -175,6 +179,7 @@ export const projectSchema = z.object({
   version: z.literal(1),
   title: z.string().min(1).max(100),
   selected: id,
+  range: z.object({ start: id, end: id }).optional(),
   line: id,
   root: id,
   style: styleSchema,
@@ -311,23 +316,37 @@ export function newProject(
 }
 
 export function newFromPgn(pgn: string) {
-  const game = new Chess();
-  game.loadPgn(pgn);
-  const history = game.history({ verbose: true });
-  const headers = game.getHeaders();
+  // chess.js publishes the same grammar it uses in loadPgn, including the RAV tree.
+  const { headers, root } = parsePgn(pgn);
+  const fen = Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === "fen",
+  )?.[1];
   const project = newProject(
-    history[0]?.before ?? game.fen(),
+    fen,
     (headers.Event && headers.Event !== "?"
       ? headers.Event
       : "Imported game"
     ).slice(0, 100),
   );
-  if (history.length > 999) throw Error("Import up to 999 half-moves.");
-  for (const move of history) {
-    const node = moveNode(project.line, move);
-    project.nodes.push(node);
-    project.line = node.id;
-  }
+  const game = new Chess(project.nodes[0].fen);
+  const addLine = (branch: typeof root, parent: string, main: boolean) => {
+    for (const [index, next] of branch.variations.entries()) {
+      const onMainLine = main && index === 0;
+      if (!next.move) {
+        addLine(next, parent, onMainLine);
+        continue;
+      }
+      if (project.nodes.length >= 1000)
+        throw Error("Import up to 999 half-moves across all PGN variations.");
+      const played = game.move(next.move);
+      const node = moveNode(parent, played);
+      project.nodes.push(node);
+      if (onMainLine) project.line = node.id;
+      addLine(next, node.id, onMainLine);
+      game.undo();
+    }
+  };
+  addLine(root, project.root, true);
   return project;
 }
 
@@ -392,15 +411,20 @@ export function exportPgn(p: Project) {
   return game.pgn({ maxWidth: 80, newline: "\n" });
 }
 
-export function phaseStart(motion: Motion, phase: Phase) {
+export function beforeHold(node: Node) {
+  return Math.max(node.motion.before, minimumMemeHold(node));
+}
+
+export function phaseStart(node: Node, phase: Phase) {
   if (phase === "Before move") return 0;
-  if (phase === "During move") return motion.before;
-  return motion.before + motion.travel + (phase === "After move" ? 100 : 0);
+  const before = beforeHold(node);
+  if (phase === "During move") return before;
+  return before + node.motion.travel + (phase === "After move" ? 100 : 0);
 }
 
 export function clipDuration(node: Node) {
-  const landing = phaseStart(node.motion, "On landing");
-  const after = phaseStart(node.motion, "After move");
+  const landing = phaseStart(node, "On landing");
+  const after = phaseStart(node, "After move");
   return Math.max(
     node.marks.some((mark) => mark.phase === "After move")
       ? after + 100
@@ -413,9 +437,7 @@ export function clipDuration(node: Node) {
       : landing + node.motion.delay + node.motion.followDuration,
     ...node.overlays.map(
       (overlay) =>
-        phaseStart(node.motion, overlay.phase) +
-        overlay.offset +
-        overlay.duration,
+        phaseStart(node, overlay.phase) + overlay.offset + overlay.duration,
     ),
   );
 }
@@ -433,7 +455,11 @@ export function timeline(line: Node[]) {
 export function openProject(text: string): Project {
   if (text.length > 24_000_000)
     throw Error("Choose a project file under 24 MB.");
-  const project = projectSchema.parse(JSON.parse(text));
+  return validateProject(JSON.parse(text));
+}
+
+export function validateProject(data: unknown): Project {
+  const project = projectSchema.parse(data);
   if (
     project.assets.reduce((total, asset) => total + asset.data.length, 0) >
     20_000_000
@@ -465,7 +491,7 @@ export function openProject(text: string): Project {
     }
     if (node.overlays.some((overlay) => !assets.has(overlay.asset)))
       throw Error("An overlay is missing its local image.");
-    fitMemeHold(node);
+    validateMemeHold(node);
     known.set(node.id, node);
   }
   if (
@@ -476,6 +502,11 @@ export function openProject(text: string): Project {
   for (const asset of Object.values(project.customPieces))
     if (!assets.has(asset))
       throw Error("The piece pack refers to a missing image.");
+  if (
+    project.range &&
+    (!known.has(project.range.start) || !known.has(project.range.end))
+  )
+    delete project.range;
   return project;
 }
 
@@ -531,13 +562,12 @@ export function minimumMemeHold(node: Node) {
   return minimum;
 }
 
-export function fitMemeHold(node: Node) {
+export function validateMemeHold(node: Node) {
   const minimum = minimumMemeHold(node);
   if (minimum > 12000)
     throw Error(
       "A before-move meme must finish within 12 seconds. Shorten its offset or duration.",
     );
-  node.motion.before = Math.max(node.motion.before, minimum);
 }
 
 export function overlayPlacementLabel(square: Overlay["square"]) {

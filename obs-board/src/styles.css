@@ -702,3 +702,205 @@ dialog > * + * {
 .meme-upload label {
   min-width: 0;
 }
+
+.draft-badge {
+  min-height: 1em;
+  color: var(--muted);
+}
+.pick-anchor {
+  color: #f7d395;
+  background: #362b1c;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+.board[data-pick-square] .tile {
+  cursor: crosshair;
+}
+.board[data-pick-square] .tile:hover {
+  box-shadow: inset 0 0 0 3px #ffe0a2;
+}
+.overlay-anchor-guide,
+.overlay-spill-guide {
+  position: absolute;
+  pointer-events: none;
+  width: 12.5%;
+  height: 12.5%;
+  z-index: 9;
+}
+.overlay-anchor-guide {
+  border: 1px dashed #fff0ae;
+  box-shadow: inset 0 0 0 1px #1d181d90;
+}
+.overlay-spill-guide {
+  border: 1px dotted #a9fcec;
+  box-shadow: inset 0 0 0 1px #101d19a0;
+}
+
+.timeline-rows,
+.record-range {
+  display: grid;
+  gap: 6px;
+}
+.timeline-rows {
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 1px 3px 1px 0;
+}
+.timeline-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+.timeline-row > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.timeline-track {
+  height: 26px;
+  position: relative;
+  background: #101b17;
+  border-radius: 5px;
+}
+.timeline-block {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: flex;
+  border-radius: 4px;
+  min-width: 18px;
+  max-width: 100%;
+  background: #2c543b;
+}
+.timeline-block[data-kind="meme"] {
+  background: #514470;
+}
+.timeline-block[data-kind="effect"] {
+  background: #65502a;
+}
+.timeline-block button {
+  background: transparent;
+  border: 0;
+  touch-action: none;
+  color: #fff;
+  font-size: 11px;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-block button:first-child {
+  width: 100%;
+  text-align: left;
+  cursor: grab;
+}
+.timeline-block[data-kind="motion"] button:first-child {
+  cursor: pointer;
+}
+.timeline-block .timeline-trim {
+  flex: 0 0 11px;
+  cursor: ew-resize;
+  border-left: 1px solid #fff6;
+}
+.timeline-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid #ffe3a2;
+  z-index: 2;
+  pointer-events: none;
+}
+.record-range {
+  border: 1px solid var(--line);
+  background: #14221d;
+  border-radius: 7px;
+  padding: 8px;
+}
+.record-cues {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.record-cues li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  column-gap: 6px;
+  padding: 3px 0;
+}
+.record-cues time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.app[data-editor-tab="layer"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+.app[data-editor-tab="layer"] > .workspace {
+  width: 100%;
+  min-height: 0;
+  align-items: stretch;
+}
+.app[data-editor-tab="layer"] .stage-column,
+.app[data-editor-tab="layer"] .sidebar {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  align-content: start;
+  padding-right: 3px;
+  position: static;
+}
+.app[data-editor-tab="layer"] .board-wrap .board {
+  width: min(100%, var(--preview-size, 43dvh), 660px);
+}
+.preview-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview-size input {
+  width: 74px;
+}
+@media (max-width: 780px) {
+  .app[data-editor-tab="layer"] > .workspace {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .app[data-editor-tab="layer"] .stage-column {
+    max-height: 58dvh;
+  }
+  .app[data-editor-tab="layer"] .board-wrap .board {
+    width: min(100%, var(--preview-size, 33dvh), 32dvh);
+  }
+  .app[data-editor-tab="layer"] .timeline-rows {
+    max-height: 64px;
+  }
+  .app[data-editor-tab="layer"] .stage-heading {
+    align-items: flex-start;
+  }
+}
+.overlay-capture-guide {
+  position: absolute;
+  inset: 0;
+  border: 2px solid #faf2d3ab;
+  pointer-events: none;
+  z-index: 9;
+}
+@media (min-width: 781px) and (max-height: 680px) {
+  .app[data-editor-tab="layer"] .board-wrap {
+    padding: 4px;
+  }
+  .app[data-editor-tab="layer"] .board-wrap .board {
+    width: min(100%, calc(var(--preview-size, 43dvh) * 0.8), 660px);
+  }
+  .app[data-editor-tab="layer"] .timeline input[type="range"] {
+    margin-block: 0;
+  }
+  .app[data-editor-tab="layer"] .timeline-rows {
+    max-height: 82px;
+  }
+}

@@ -105,17 +105,13 @@ export const MoveList = memo(function MoveList({
           {active.motion.follow !== "None" && (
             <span>
               {active.motion.follow} at{" "}
-              {seconds(
-                phaseStart(active.motion, "On landing") + active.motion.delay,
-              )}
+              {seconds(phaseStart(active, "On landing") + active.motion.delay)}
             </span>
           )}
           {active.overlays.map((overlay) => (
             <span key={overlay.id}>
               {overlayPlacementLabel(overlay.square)} · {overlay.phase} ·{" "}
-              {seconds(
-                phaseStart(active.motion, overlay.phase) + overlay.offset,
-              )}
+              {seconds(phaseStart(active, overlay.phase) + overlay.offset)}
             </span>
           ))}
         </div>

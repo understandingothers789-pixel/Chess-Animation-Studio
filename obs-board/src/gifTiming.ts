@@ -1,14 +1,31 @@
 export const defaultMemeDuration = 700;
+const timings = new Map<string, number[]>();
 
 export function gifFrameDuration(milliseconds: number) {
   return Math.max(20, milliseconds || 100);
 }
 
-/** Read one GIF cycle's timing from its block headers without decoding pixels. */
 export function gifFrameEnds(url: string): number[] {
   if (!url.startsWith("data:image/gif;base64,")) return [];
+  const cached = timings.get(url);
+  if (cached) {
+    timings.delete(url);
+    timings.set(url, cached);
+    return cached;
+  }
+  let ends: number[];
+  try {
+    ends = readFrameEnds(atob(url.slice(url.indexOf(",") + 1)));
+  } catch {
+    return [];
+  }
+  timings.set(url, ends);
+  if (timings.size > 4) timings.delete(timings.keys().next().value!);
+  return ends;
+}
 
-  const data = atob(url.slice(url.indexOf(",") + 1));
+/** Read one GIF cycle's timing from its block headers without decoding pixels. */
+function readFrameEnds(data: string): number[] {
   const byte = (i: number) => data.charCodeAt(i);
   const colorTableLength = (flags: number) =>
     flags & 0x80 ? 3 * (2 << (flags & 7)) : 0;

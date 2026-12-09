@@ -84,3 +84,5 @@ The smoke test opens the generated file via `file://` with networking disabled. 
 ## Desktop implementation
 
 The browser build uses the shared project model and playback clock. Draft storage, capture-session bookkeeping, and GIF decoding live in dedicated modules. A future Electron package can reuse the renderer and project files, provide native draft storage, and host the clean capture view in a dedicated window. The current release opens as a self-contained HTML file.
+
+The preview and capture window follow the browser’s animation frames. The editor clock and timeline cursor refresh ten times per second during playback. System clock corrections leave an active recording’s timing intact. An overlay upload stays attached to the move selected when the file was chosen, so you can keep navigating during the import.

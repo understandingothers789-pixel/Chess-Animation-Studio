@@ -12,7 +12,9 @@ export type Transport = {
   rate?: number;
 };
 
-export function timed(transport: Transport, now = Date.now()) {
+export const playbackNow = () => performance.timeOrigin + performance.now();
+
+export function timed(transport: Transport, now = playbackNow()) {
   return Math.min(
     transport.to,
     transport.at +
@@ -20,6 +22,20 @@ export function timed(transport: Transport, now = Date.now()) {
         ? 0
         : Math.max(0, now - transport.epoch) * (transport.rate ?? 1)),
   );
+}
+
+export function activeClip(clips: Clip[], transport: Transport, at: number) {
+  // On completion keep the last pose of the selected range or move.
+  const includeEnd = at === transport.to && transport.from < transport.to;
+  let first = 0;
+  let last = clips.length;
+  while (first < last) {
+    const middle = (first + last) >>> 1;
+    const end = clips[middle].end;
+    if (end < at || (end === at && !includeEnd)) first = middle + 1;
+    else last = middle;
+  }
+  return clips[Math.min(first, clips.length - 1)];
 }
 
 export function recordingRange(clips: Clip[], range?: Project["range"]) {

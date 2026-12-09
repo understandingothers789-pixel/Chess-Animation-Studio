@@ -1,4 +1,4 @@
-import React, { useRef, useState, type PointerEvent } from "react";
+import React, { memo, useRef, useState, type PointerEvent } from "react";
 import {
   clipDuration,
   phaseStart,
@@ -19,7 +19,7 @@ type Block = {
   extendsHold?: boolean;
 };
 
-export function MoveTimeline({
+export const MoveTimeline = memo(function MoveTimeline({
   node,
   assets,
   localTime,
@@ -82,7 +82,6 @@ export function MoveTimeline({
         mode: "move" | "trim";
         x: number;
         step: number;
-        delta: number;
       }
     | undefined
   >(undefined);
@@ -124,27 +123,35 @@ export function MoveTimeline({
       mode,
       x: event.clientX,
       step: duration / width,
-      delta: 0,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
   function move(event: PointerEvent<HTMLButtonElement>) {
     const drag = gesture.current;
     if (!drag) return;
-    drag.delta = Math.round(((event.clientX - drag.x) * drag.step) / 10) * 10;
-    if (Math.abs(event.clientX - drag.x) > 3)
+    const distance = event.clientX - drag.x;
+    if (Math.abs(distance) > 3)
       setPreview({
         key: drag.block.key,
-        ...bounds(drag.block, drag.mode, drag.delta),
+        ...bounds(
+          drag.block,
+          drag.mode,
+          Math.round((distance * drag.step) / 10) * 10,
+        ),
       });
+    else setPreview(undefined);
+  }
+  function cancel() {
+    gesture.current = undefined;
+    setPreview(undefined);
   }
   function end(event: PointerEvent<HTMLButtonElement>) {
     const drag = gesture.current;
-    gesture.current = undefined;
-    setPreview(undefined);
+    cancel();
     if (!drag || Math.abs(event.clientX - drag.x) <= 3) return;
     draggedButton.current = drag.block.key;
-    commit(drag.block, drag.mode, drag.delta);
+    const delta = Math.round(((event.clientX - drag.x) * drag.step) / 10) * 10;
+    commit(drag.block, drag.mode, delta);
   }
   function commit(block: Block, mode: "trim" | "move", delta: number) {
     const { start, length } = bounds(block, mode, delta);
@@ -234,10 +241,8 @@ export function MoveTimeline({
                     onPointerDown={(event) => begin(event, block, "move")}
                     onPointerMove={move}
                     onPointerUp={end}
-                    onPointerCancel={() => {
-                      gesture.current = undefined;
-                      setPreview(undefined);
-                    }}
+                    onPointerCancel={cancel}
+                    onLostPointerCapture={cancel}
                   >
                     {block.label}
                   </button>
@@ -249,10 +254,8 @@ export function MoveTimeline({
                     onPointerDown={(event) => begin(event, block, "trim")}
                     onPointerMove={move}
                     onPointerUp={end}
-                    onPointerCancel={() => {
-                      gesture.current = undefined;
-                      setPreview(undefined);
-                    }}
+                    onPointerCancel={cancel}
+                    onLostPointerCapture={cancel}
                     onKeyDown={(event) => {
                       const delta =
                         event.key === "ArrowLeft"
@@ -276,4 +279,4 @@ export function MoveTimeline({
       </div>
     </section>
   );
-}
+});

@@ -1309,10 +1309,114 @@ try {
   await expect(page.getByLabel("Range runtime")).toHaveText("2.40 s");
   await page.screenshot({ path: path.join(evidence, "short-production.png") });
 
+  const invalidMedia = JSON.parse(await readFile(finished, "utf8"));
+  const original = invalidMedia.assets[0].data.replace(/=+$/, "");
+  const base64Size = original.length - original.indexOf(",") - 1;
+  invalidMedia.assets[0].data =
+    original + "A".repeat((5 - (base64Size % 4)) % 4);
+  await page.getByLabel("Open board project file").setInputFiles({
+    name: "invalid-media.obsboard.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(invalidMedia)),
+  });
+  await expect(page.getByRole("alert")).toHaveText(
+    "A project asset has invalid image data.",
+  );
+  await expect(bottomCaption).toHaveText("Occupy the center");
+
+  await position("1. e4 e5 2. Nf3 *");
+  await moves.getByRole("button", { name: "e4", exact: true }).click();
+  await button("Marks & effects").click();
+  await page.evaluate(() => {
+    const nativeRead = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      if (file.name !== "slow-upload.gif") return nativeRead.call(this, file);
+      window.finishOverlayRead = () => {
+        FileReader.prototype.readAsDataURL = nativeRead;
+        nativeRead.call(this, file);
+      };
+    };
+  });
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "slow-upload.gif",
+    mimeType: "image/gif",
+    buffer: await readFile(path.join(source, "fork.gif")),
+  });
+  await expect
+    .poll(() => page.evaluate(() => !!window.finishOverlayRead))
+    .toBe(true);
+  await button("Next position").click();
+  await expect(board).toHaveAttribute("data-fen", /4p3\/4P3/);
+  await page.evaluate(() => window.finishOverlayRead());
+  await expect(page.getByLabel("Draft recovery status")).toHaveText(
+    "Draft saved locally",
+  );
+  await button("Previous position").click();
+  await expect(page.locator(".layer-list summary")).toContainText(
+    "slow-upload.gif",
+  );
+  await button("Next position").click();
+  await expect(page.locator(".layer-list summary")).toHaveCount(0);
+
+  const resize = page.getByRole("button", { name: "Trim Slide" });
+  await resize.scrollIntoViewIfNeeded();
+  const motionBlock = page.locator('.timeline-block[data-kind="motion"]');
+  const originalWidth = await motionBlock.evaluate(
+    (element) => element.style.width,
+  );
+  const handle = await resize.boundingBox();
+  const x = handle.x + handle.width / 2;
+  const y = handle.y + handle.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 40, y);
+  await expect
+    .poll(() => motionBlock.evaluate((element) => element.style.width))
+    .not.toBe(originalWidth);
+  await page.mouse.move(x, y);
+  await expect
+    .poll(() => motionBlock.evaluate((element) => element.style.width))
+    .toBe(originalWidth);
+  await page.mouse.up();
+
+  await page.getByText("Fine-tune timing and motion", { exact: true }).click();
+  await page.getByLabel("Travel duration (ms)").fill("2400");
+  await button("Play this move").click();
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect(captureBoard.locator(".moving-piece")).toHaveCount(1);
+  for (const windowPage of [page, reopened]) {
+    await windowPage.evaluate(() => {
+      const original = Date.now;
+      Date.now = () => original() + 60 * 60 * 1000;
+    });
+  }
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect(board.locator(".moving-piece")).toHaveCount(1);
+  await button("Pause").click();
+  await expect(captureStage).toHaveAttribute("data-playing", "false");
+  const testedMove = await page.evaluate(
+    () => window.obsChessBoard.getTimeline().moves[1],
+  );
+  const paused = Number(await captureStage.getAttribute("data-time-ms"));
+  assert(paused >= testedMove.start && paused < testedMove.end);
+
+  const longGame = Array.from({ length: 499 }, (_, index) =>
+    index % 2 ? `${index + 1}. Ng1 Ng8` : `${index + 1}. Nf3 Nf6`,
+  ).join(" ");
+  await position(longGame + " 500. Ng1 *");
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.obsChessBoard.getTimeline().moves.length),
+    )
+    .toBe(999);
+  await button("Last position").click();
+  await expect(moves.locator('[aria-current="step"]')).toHaveText("Ng1");
+  await expect(captureBoard).toHaveAttribute("data-fen", / b KQkq - 999 500$/);
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft migration and compact saves, stale capture recovery, keyboard board navigation, responsive layouts, fitted runtimes, capture captions, and portable move looks.",
+    "PASS: offline editor and capture, chess rules and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, piece sets, square replacement and spillover, range timing and cues, compact drafts, responsive layouts, captions, reusable move looks, rejected malformed media, delayed uploads, timeline drag cancellation, playback through a system-clock change, and 999-ply game navigation.",
   );
 } finally {
   await desktop?.close();

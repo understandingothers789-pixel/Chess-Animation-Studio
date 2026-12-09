@@ -32,7 +32,10 @@ import {
 import { SQUARES } from "chess.js";
 
 export type Edit = (change: (draft: Project) => void) => void;
-export type EditNode = (change: (node: Node, draft: Project) => void) => void;
+export type EditNode = (
+  change: (node: Node, draft: Project) => void,
+  target?: string,
+) => void;
 export const seconds = (ms: number) => (ms / 1000).toFixed(2) + " s";
 
 export const Inspector = memo(function Inspector({
@@ -59,7 +62,7 @@ export const Inspector = memo(function Inspector({
   node: Node;
   edit: Edit;
   editNode: EditNode;
-  seek: (at: number) => void;
+  seek: (at: number, target?: string) => void;
   report: (message: string) => void;
   copyMarks: () => void;
   pasteMarks: () => void;
@@ -576,8 +579,9 @@ export const Inspector = memo(function Inspector({
                         });
                         validateMemeHold(step);
                         added = true;
-                      });
-                      if (added) seek(Math.min(230, Math.round(duration / 2)));
+                      }, node.id);
+                      if (added)
+                        seek(Math.min(230, Math.round(duration / 2)), node.id);
                     } catch (error) {
                       report((error as Error).message);
                     }

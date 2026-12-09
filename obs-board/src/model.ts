@@ -451,23 +451,30 @@ export function phaseStart(node: Node, phase: Phase) {
 }
 
 export function clipDuration(node: Node) {
-  const landing = phaseStart(node, "On landing");
-  const after = phaseStart(node, "After move");
-  return Math.max(
-    node.marks.some((mark) => mark.phase === "After move")
-      ? after + 100
-      : node.marks.some((mark) => mark.phase === "On landing")
-        ? after
-        : 0,
-    landing + node.motion.after,
-    node.motion.follow === "None"
-      ? 0
-      : landing + node.motion.delay + node.motion.followDuration,
-    ...node.overlays.map(
-      (overlay) =>
-        phaseStart(node, overlay.phase) + overlay.offset + overlay.duration,
-    ),
-  );
+  const before = beforeHold(node);
+  const landing = before + node.motion.travel;
+  const starts: Record<Phase, number> = {
+    "Before move": 0,
+    "During move": before,
+    "On landing": landing,
+    "After move": landing + 100,
+  };
+  let end = landing + node.motion.after;
+  if (node.motion.follow !== "None")
+    end = Math.max(
+      end,
+      landing + node.motion.delay + node.motion.followDuration,
+    );
+  for (const mark of node.marks) {
+    if (mark.phase === "On landing" || mark.phase === "After move")
+      end = Math.max(end, starts[mark.phase] + 100);
+  }
+  for (const overlay of node.overlays)
+    end = Math.max(
+      end,
+      starts[overlay.phase] + overlay.offset + overlay.duration,
+    );
+  return end;
 }
 
 export function timeline(line: Node[]) {
@@ -499,6 +506,10 @@ export function validateProject(data: unknown): Project {
     throw Error("Duplicate media IDs.");
   for (const asset of project.assets) {
     const comma = asset.data.indexOf(",");
+    const length = asset.data.length - comma - 1;
+    const padded = asset.data.endsWith("=");
+    if (length % 4 === 1 || (padded && length % 4 !== 0))
+      throw Error("A project asset has invalid image data.");
     const header = atob(asset.data.slice(comma + 1, comma + 33));
     if (imageType(header) !== asset.data.slice(5, comma - 7))
       throw Error("A project asset has an invalid image header.");

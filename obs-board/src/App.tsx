@@ -1,9 +1,11 @@
 import React, {
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
@@ -23,7 +25,14 @@ import {
   rememberedCapture,
 } from "./captureSession";
 import { restoreDraft, saveDraft } from "./draftStore";
-import { recordingRange, timed, type Transport } from "./playback";
+import {
+  activeClip,
+  playbackNow,
+  recordingRange,
+  timed,
+  type Clip,
+  type Transport,
+} from "./playback";
 import { MoveTimeline } from "./MoveTimeline";
 import { RecordRange } from "./RecordRange";
 import { Inspector, seconds } from "./Inspector";
@@ -110,40 +119,41 @@ function example() {
   return p;
 }
 
-function useDisplay(
-  display: Display | null,
-  clips: ReturnType<typeof timeline>,
+function usePlaybackClock(
+  playback: Transport | null | undefined,
+  interval = 0,
 ) {
-  const playback = display?.transport;
-  const [now, setNow] = useState(Date.now);
+  const [clock, setClock] = useState<{ playback: Transport; now: number }>();
   useEffect(() => {
     if (!playback || playback.epoch === null) return;
-    let frame = 0;
+    let next = 0;
     const tick = () => {
-      const current = Date.now();
-      setNow(current);
+      const current = playbackNow();
+      setClock({ playback, now: current });
       if (timed(playback, current) < playback.to)
-        frame = requestAnimationFrame(tick);
+        next = interval
+          ? window.setTimeout(tick, interval)
+          : requestAnimationFrame(tick);
     };
     tick();
-    return () => cancelAnimationFrame(frame);
-  }, [playback]);
-  const at = playback ? timed(playback, now) : 0;
+    return () => {
+      if (interval) clearTimeout(next);
+      else cancelAnimationFrame(next);
+    };
+  }, [playback, interval]);
+  const at = playback
+    ? timed(playback, clock?.playback === playback ? clock?.now : undefined)
+    : 0;
+  return {
+    at,
+    playing: !!playback && playback.epoch !== null && at < playback.to,
+  };
+}
 
-  // At an audition's last instant, render the completed move at a shared boundary.
-  const includeEnd =
-    playback && at === playback.to && playback.from < playback.to;
-  let first = 0;
-  let last = clips.length;
-  while (first < last) {
-    const middle = (first + last) >>> 1;
-    const end = clips[middle].end;
-    if (end < at || (end === at && !includeEnd)) first = middle + 1;
-    else last = middle;
-  }
-  const active = playback
-    ? clips[Math.min(first, clips.length - 1)]
-    : undefined;
+function useDisplay(display: Display | null, clips: Clip[]) {
+  const playback = display?.transport;
+  const { at, playing } = usePlaybackClock(playback);
+  const active = playback ? activeClip(clips, playback, at) : undefined;
   const frame: Frame = {
     selected: display?.project.selected ?? "",
     hint: display?.hint && !active,
@@ -154,12 +164,30 @@ function useDisplay(
       time: at - active.start,
       run: playback.run,
     };
-  return {
-    frame,
-    at,
-    playing: !!playback && playback.epoch !== null && at < playback.to,
-  };
+  return { frame, at, playing };
 }
+
+const LiveBoard = memo(function LiveBoard({
+  display,
+  clips,
+  interactive,
+  showBounds,
+  ...props
+}: Omit<ComponentProps<typeof CaptionedBoard>, "project" | "frame"> & {
+  display: Display;
+  clips: Clip[];
+}) {
+  const { frame, playing } = useDisplay(display, clips);
+  return (
+    <CaptionedBoard
+      {...props}
+      project={display.project}
+      frame={frame}
+      interactive={interactive && (!playing || props.pickSquare)}
+      showBounds={showBounds && !playing}
+    />
+  );
+});
 
 function Capture({ session }: { session: string }) {
   const [display, setDisplay] = useState<Display | null>(null);
@@ -416,9 +444,12 @@ function Editor() {
   const line = useMemo(() => pathTo(project), [project.nodes, project.line]);
   const clips = useMemo(() => timeline(line), [line]);
   const total = clips.at(-1)?.end ?? 0;
-  const node =
-    project.nodes.find((item) => item.id === project.selected) ??
-    project.nodes[0];
+  const node = useMemo(
+    () =>
+      project.nodes.find((item) => item.id === project.selected) ??
+      project.nodes[0],
+    [project.nodes, project.selected],
+  );
   const index = line.indexOf(node);
   const display = useMemo(
     () => ({ project, transport, hint }),
@@ -426,8 +457,8 @@ function Editor() {
   );
   const displayRef = useRef(display);
   displayRef.current = display;
-  const { frame, at, playing } = useDisplay(display, clips);
-  const clip = clips.find((value) => value.node.id === node.id);
+  const { at, playing } = usePlaybackClock(transport, 100);
+  const clip = index > 0 ? clips[index - 1] : undefined;
   const moveGame = useMemo(() => new Chess(node.fen), [node.fen]);
   const legal = useMemo(
     () =>
@@ -581,6 +612,21 @@ function Editor() {
       };
       change(draft);
       const { nodes: nextNodes, assets: nextAssets, ...nextDetails } = draft;
+      // Preserve unchanged object identities for draft storage and capture deltas.
+      const keys = Object.keys(nextDetails) as Array<keyof typeof details>;
+      let sameDetails = keys.length === Object.keys(details).length;
+      for (const key of keys) {
+        const previousValue = details[key];
+        const value = nextDetails[key];
+        const unchanged =
+          value === previousValue ||
+          (typeof value === "object" &&
+            typeof previousValue === "object" &&
+            JSON.stringify(value) === JSON.stringify(previousValue));
+        if (unchanged && value !== previousValue)
+          Object.assign(draft, { [key]: previousValue });
+        if (!unchanged) sameDetails = false;
+      }
       if (
         nextNodes.length === nodes.length &&
         nextNodes.every((node, i) => nodes[i] === node)
@@ -591,11 +637,7 @@ function Editor() {
         nextAssets.every((asset, i) => assets[i] === asset)
       )
         draft.assets = assets;
-      if (
-        draft.nodes === nodes &&
-        draft.assets === assets &&
-        JSON.stringify(nextDetails) === JSON.stringify(details)
-      )
+      if (draft.nodes === nodes && draft.assets === assets && sameDetails)
         return;
       setPast((items) => [...items.slice(-49), previous]);
       setFuture([]);
@@ -626,7 +668,7 @@ function Editor() {
             current.rate === rate
           )
             return current;
-          const now = Date.now();
+          const now = playbackNow();
           const previousTime = timed(current, now);
           const at = Math.min(to, from + previousTime - current.from);
           const wasPlaying =
@@ -648,8 +690,10 @@ function Editor() {
       setError((cause as Error).message);
     }
   }
-  function editNode(change: (step: Node, draft: Project) => void) {
-    const target = node.id;
+  function editNode(
+    change: (step: Node, draft: Project) => void,
+    target = node.id,
+  ) {
     edit((draft) => {
       const index = draft.nodes.findIndex((item) => item.id === target);
       if (index < 0) return;
@@ -718,13 +762,14 @@ function Editor() {
         current.line === line.at(-1)?.id && current.nodes === project.nodes
           ? line
           : pathTo(current);
-      set({
-        ...current,
-        selected: id,
-        line: currentLine.some((item) => item.id === id)
-          ? current.line
-          : continuation(current, id),
-      });
+      if (id !== current.selected)
+        set({
+          ...current,
+          selected: id,
+          line: currentLine.some((item) => item.id === id)
+            ? current.line
+            : continuation(current, id),
+        });
       setTransport(null);
       setSelected(null);
       setHint(false);
@@ -739,7 +784,9 @@ function Editor() {
         ? line
         : pathTo(current);
     const shown =
-      current === project && transport ? visibleNode?.id : current.selected;
+      current === project && transport
+        ? positionAt(timed(transport))?.id
+        : current.selected;
     const position = Math.max(
       0,
       currentLine.findIndex((item) => item.id === shown),
@@ -761,15 +808,15 @@ function Editor() {
       from: audition?.start ?? range?.from ?? 0,
       to: audition?.end ?? range?.to ?? total,
       at: audition?.start ?? range?.from ?? 0,
-      epoch: Date.now(),
+      epoch: playbackNow(),
       run: ++run.current,
       clipId: audition?.node.id,
       range: range?.ids,
       rate: range?.rate,
     });
   }
-  function seekMove(local: number) {
-    if (projectRef.current.selected !== node.id) return;
+  function seekMove(local: number, target = node.id) {
+    if (projectRef.current.selected !== target || target !== node.id) return;
     // Effects can change the clip length and seek to their first frame in one click.
     const latestClip =
       projectRef.current === project
@@ -793,10 +840,13 @@ function Editor() {
       play();
       return;
     }
+    const now = playbackNow();
+    const elapsed = timed(transport, now);
+    if (elapsed >= transport.to) return;
     setTransport({
       ...transport,
-      at: timed(transport),
-      epoch: playing ? null : Date.now(),
+      at: elapsed,
+      epoch: transport.epoch === null ? now : null,
     });
   }
 
@@ -937,37 +987,37 @@ function Editor() {
     playMove({ from: origin, to });
   }
 
-  useEffect(() => {
-    const keys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (anchorOverlay) setAnchorOverlay(null);
-        else if (boardOnly) setBoardOnly(false);
-        else setSelected(null);
-        return;
-      }
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (
-        event.defaultPrevented ||
-        dialog ||
-        picker ||
-        anchorOverlay ||
-        target?.closest("input,textarea,select,[contenteditable]")
-      )
-        return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-        event.preventDefault();
-        undo(event.shiftKey);
-      } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        step(event.key === "ArrowLeft" ? -1 : 1);
-      } else if (event.key === " " && !target?.closest("button")) {
-        event.preventDefault();
-        toggle();
-      }
-    };
-    window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
+  const handleKeys = useStableAction((event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      if (anchorOverlay) setAnchorOverlay(null);
+      else if (boardOnly) setBoardOnly(false);
+      else setSelected(null);
+      return;
+    }
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      event.defaultPrevented ||
+      dialog ||
+      picker ||
+      anchorOverlay ||
+      target?.closest("input,textarea,select,[contenteditable]")
+    )
+      return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      undo(event.shiftKey);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    } else if (event.key === " " && !target?.closest("button")) {
+      event.preventDefault();
+      toggle();
+    }
   });
+  useEffect(() => {
+    window.addEventListener("keydown", handleKeys);
+    return () => window.removeEventListener("keydown", handleKeys);
+  }, [handleKeys]);
 
   const style = <K extends keyof Style>(key: K, value: Style[K]) =>
     edit((draft) => {
@@ -981,6 +1031,11 @@ function Editor() {
   const fileName =
     project.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "Chess Board";
   const updateProject = useStableAction(edit);
+  const playSelected = useStableAction(() => play(clip));
+  const inspectOverlay = useStableAction((overlayId: string) => {
+    setInspectedOverlay(overlayId);
+    setTab("layer");
+  });
   const updateMove = useStableAction(editNode);
   const previewMove = useStableAction(seekMove);
   const boardAction = useStableAction(onBoard);
@@ -1099,17 +1154,16 @@ function Editor() {
         : anchorMode === "board"
           ? undefined
           : anchorMode;
-  const frameNode = frame.clip
-    ? project.nodes.find((item) => item.id === frame.clip?.id)
-    : node;
-  const visibleNode =
-    frame.clip &&
-    frameNode?.parent &&
-    frame.clip.time < phaseStart(frameNode, "On landing")
-      ? project.nodes.find((item) => item.id === frameNode.parent)
-      : frameNode;
+  function positionAt(time: number) {
+    const shown = transport && activeClip(clips, transport, time);
+    if (!shown) return node;
+    return time - shown.start < phaseStart(shown.node, "On landing")
+      ? shown.parent
+      : shown.node;
+  }
+  const visibleNode = positionAt(at);
   const copyFen = async () => {
-    const fen = visibleNode?.fen ?? node.fen;
+    const fen = positionAt(transport ? timed(transport) : 0).fen;
     try {
       await navigator.clipboard.writeText(fen);
       setStatus("Copied the visible position as FEN.");
@@ -1118,8 +1172,11 @@ function Editor() {
       setDialog("copy-fen");
     }
   };
+  const onWheelStep = useStableAction(step);
   const wheelStep =
-    line.length > 1 && !dialog && !picker && !anchorOverlay ? step : undefined;
+    line.length > 1 && !dialog && !picker && !anchorOverlay
+      ? onWheelStep
+      : undefined;
   captureStep.current = wheelStep;
   const displayIndex =
     transport && visibleNode ? line.indexOf(visibleNode) : index;
@@ -1129,11 +1186,7 @@ function Editor() {
   if (boardOnly)
     return (
       <main className="capture-stage board-only">
-        <CaptionedBoard
-          project={project}
-          frame={frame}
-          onWheelStep={wheelStep}
-        />
+        <LiveBoard display={display} clips={clips} onWheelStep={wheelStep} />
         <button className="leave-board" onClick={() => setBoardOnly(false)}>
           Back to editor · Esc
         </button>
@@ -1250,13 +1303,13 @@ function Editor() {
             </div>
           )}
           <div className="board-wrap">
-            <CaptionedBoard
-              project={project}
-              frame={frame}
-              interactive={!playing || !!anchorOverlay}
+            <LiveBoard
+              display={display}
+              clips={clips}
+              interactive
               pickSquare={!!anchorOverlay}
               pickAnchor={pickAnchor}
-              showBounds={tab === "layer" && !playing}
+              showBounds={tab === "layer"}
               selected={selected}
               legal={legal}
               onBoard={boardAction}
@@ -1324,20 +1377,21 @@ function Editor() {
           </div>
           {clip ? (
             <MoveTimeline
+              key={node.id}
               node={node}
               assets={project.assets}
               localTime={
                 transport
-                  ? Math.max(0, Math.min(clipDuration(node), at - clip.start))
-                  : clipDuration(node)
+                  ? Math.max(
+                      0,
+                      Math.min(clip.end - clip.start, at - clip.start),
+                    )
+                  : clip.end - clip.start
               }
-              seek={seekMove}
-              play={() => play(clip)}
-              editNode={editNode}
-              inspect={(overlayId) => {
-                setInspectedOverlay(overlayId);
-                setTab("layer");
-              }}
+              seek={previewMove}
+              play={playSelected}
+              editNode={updateMove}
+              inspect={inspectOverlay}
             />
           ) : (
             <div className="card start-tools button-row">
@@ -1482,11 +1536,7 @@ function Editor() {
                     ? "Click a move or scroll over the board to step through the game."
                     : "Play a move on the board or paste a PGN."}
                 </p>
-                <MoveList
-                  line={line}
-                  active={visibleNode ?? node}
-                  onSelect={select}
-                />
+                <MoveList line={line} active={visibleNode} onSelect={select} />
                 <button
                   disabled={!clips.length}
                   aria-expanded={rangeOpen}
@@ -1827,30 +1877,37 @@ function Editor() {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
                 if (!files.length) return;
+                const sourceRoot = projectRef.current.root;
                 try {
-                  const entries = await Promise.all(
-                    files.map(async (file) => {
-                      const match =
-                        /^([wb])([kqrbnp])\.(?:png|jpe?g|webp|gif)$/i.exec(
-                          file.name,
-                        );
-                      if (!match)
-                        throw Error(
-                          "Name each piece by color and type, such as wN.png or bK.png.",
-                        );
-                      return [
-                        match[1].toLowerCase() + match[2].toUpperCase(),
-                        await readAsset(file),
-                      ] as const;
-                    }),
-                  );
-                  if (
-                    new Set(entries.map(([key]) => key)).size !== 12 ||
-                    entries.length !== 12
-                  )
+                  if (files.length !== 12)
                     throw Error(
                       "Choose one image for each of the twelve piece and color combinations.",
                     );
+                  const named = files.map((file) => {
+                    const match =
+                      /^([wb])([kqrbnp])\.(?:png|jpe?g|webp|gif)$/i.exec(
+                        file.name,
+                      );
+                    if (!match)
+                      throw Error(
+                        "Name each piece by color and type, such as wN.png or bK.png.",
+                      );
+                    return [
+                      match[1].toLowerCase() + match[2].toUpperCase(),
+                      file,
+                    ] as const;
+                  });
+                  if (new Set(named.map(([key]) => key)).size !== 12)
+                    throw Error(
+                      "Choose one image for each of the twelve piece and color combinations.",
+                    );
+                  const entries = await Promise.all(
+                    named.map(
+                      async ([key, file]) =>
+                        [key, await readAsset(file)] as const,
+                    ),
+                  );
+                  if (projectRef.current.root !== sourceRoot) return;
                   edit((draft) => {
                     const old = new Set(Object.values(draft.customPieces));
                     const used = new Set(

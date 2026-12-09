@@ -443,6 +443,7 @@ function Editor() {
   }, [panelSide]);
   const clipboard = useRef<Mark[]>([]);
   const projectFile = useRef<HTMLInputElement>(null);
+  const piecePackRequest = useRef(0);
   const line = useMemo(() => pathTo(project), [project.nodes, project.line]);
   const clips = useMemo(() => timeline(line), [line]);
   const total = clips.at(-1)?.end ?? 0;
@@ -718,6 +719,7 @@ function Editor() {
         return;
       }
     }
+    piecePackRequest.current++;
     set(next, false);
     setAnchorOverlay(null);
     setInspectedOverlay(undefined);
@@ -1202,7 +1204,11 @@ function Editor() {
   const displayIndex =
     transport && visibleNode ? line.indexOf(visibleNode) : index;
   const availablePieceSets = pieceSets.filter(
-    (set) => set !== "Custom" || Object.keys(project.customPieces).length > 0,
+    (set) =>
+      set !== "Custom" ||
+      Object.keys(project.customPieces).length > 0 ||
+      project.style.pieceSet === "Custom" ||
+      project.style.blackPieceSet === "Custom",
   );
   if (boardOnly)
     return (
@@ -1887,7 +1893,15 @@ function Editor() {
           <PieceArtPicker
             project={project}
             sets={availablePieceSets}
-            changeWhite={(set) => style("pieceSet", set)}
+            applySet={(set, side) =>
+              edit((draft) => {
+                if (side === "Black") draft.style.blackPieceSet = set;
+                else {
+                  draft.style.pieceSet = set;
+                  if (side === "Both") delete draft.style.blackPieceSet;
+                }
+              })
+            }
             changeEdge={(value) => style("pieceEdge", value)}
           />
           <label className="file-control">
@@ -1901,6 +1915,10 @@ function Editor() {
                 event.target.value = "";
                 if (!files.length) return;
                 const sourceRoot = projectRef.current.root;
+                const request = ++piecePackRequest.current;
+                const isCurrent = () =>
+                  request === piecePackRequest.current &&
+                  projectRef.current.root === sourceRoot;
                 try {
                   if (files.length !== 12)
                     throw Error(
@@ -1930,7 +1948,7 @@ function Editor() {
                         [key, await readAsset(file)] as const,
                     ),
                   );
-                  if (projectRef.current.root !== sourceRoot) return;
+                  if (!isCurrent()) return;
                   edit((draft) => {
                     const old = new Set(Object.values(draft.customPieces));
                     const used = new Set(
@@ -1962,10 +1980,9 @@ function Editor() {
                       ...entries.map(([, asset]) => asset),
                     ];
                     draft.style.pieceSet = "Custom";
-                    delete draft.style.blackPieceSet;
                   });
                 } catch (cause) {
-                  setError((cause as Error).message);
+                  if (isCurrent()) setError((cause as Error).message);
                 }
               }}
             />

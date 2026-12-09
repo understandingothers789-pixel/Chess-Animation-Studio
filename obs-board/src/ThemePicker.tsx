@@ -1,6 +1,7 @@
 import React from "react";
 import { boardFinishes, palettes, type Project, type Style } from "./model";
 import { pieceImage } from "./pieces";
+import { siteReferences } from "./pieceCatalog";
 import type { Edit } from "./Inspector";
 
 type Palette = keyof typeof palettes;
@@ -68,7 +69,6 @@ export function ThemePicker({
               aria-pressed={
                 isPalette(palette) &&
                 style.pieceSet === pieces &&
-                (!style.blackPieceSet || style.blackPieceSet === pieces) &&
                 (style.boardFinish ?? "Flat") === finish
               }
               onClick={() => {
@@ -80,7 +80,6 @@ export function ThemePicker({
                     pieceSet: pieces,
                     boardFinish: finish,
                   });
-                  delete draft.style.blackPieceSet;
                 });
               }}
             >
@@ -97,6 +96,55 @@ export function ThemePicker({
           ))}
         </div>
       </section>
+      <details className="site-look-references">
+        <summary>Site references · Take Take Take and Chess24</summary>
+        <div className="site-look-grid">
+          {siteReferences.map(
+            ({ site, reference, url, linkLabel, look, pieces, finish }) => (
+              <article className="site-look" key={site}>
+                <h3>{site}</h3>
+                <p className="small muted">{reference}</p>
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  {linkLabel}
+                </a>
+                <button
+                  type="button"
+                  className="theme-option"
+                  aria-pressed={
+                    isPalette(look) &&
+                    style.pieceSet === pieces &&
+                    style.boardFinish === finish
+                  }
+                  onClick={() => {
+                    const [light, dark] = palettes[look];
+                    edit((draft) =>
+                      Object.assign(draft.style, {
+                        light,
+                        dark,
+                        pieceSet: pieces,
+                        boardFinish: finish,
+                      }),
+                    );
+                  }}
+                >
+                  <span
+                    className="theme-preview"
+                    style={sample(look)}
+                    aria-hidden="true"
+                  >
+                    <img src={pieceImage(project, "wN", pieces)} alt="" />
+                    <img src={pieceImage(project, "bR", pieces)} alt="" />
+                  </span>
+                  <span>
+                    <strong>{look}</strong>
+                    <small>Offline look · {pieces} for White</small>
+                  </span>
+                </button>
+              </article>
+            ),
+          )}
+        </div>
+      </details>
       <section className="theme-options" aria-label="Square color presets">
         <h3>Square colors</h3>
         <div className="theme-grid">

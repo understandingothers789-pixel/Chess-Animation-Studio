@@ -12,6 +12,8 @@ for (const [name, folder, extension] of [
   ["Chessnut", "chessnut", ".svg"],
   ["Fantasy", "fantasy", ".svg"],
   ["RhosGFX", "rhosgfx", ".svg"],
+  ["Spatial", "spatial", ".svg"],
+  ["Firi", "firi", ".svg"],
 ]) {
   const source = path.join(root, "public/pieces", folder);
   artwork[name] = {};
@@ -73,6 +75,7 @@ const noticePaths = [
   "docs/licenses/MERIDA-GPL-2.0-or-later.txt",
   "docs/licenses/CHESSNUT-APACHE-2.0.txt",
   "docs/licenses/FANTASY-MIT.txt",
+  "docs/licenses/FIRI-CC-BY-4.0.txt",
   "docs/THIRD_PARTY.md",
   "obs-board/NEO-ARTWORK-NOTICE.txt",
   "obs-board/PIECE-ARTWORK-NOTICE.txt",

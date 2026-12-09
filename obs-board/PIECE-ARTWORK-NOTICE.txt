@@ -15,5 +15,13 @@ RhosGFX by RhosGFX, CC0 1.0 Universal.
 https://rhosgfx.itch.io/
 https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
+Spatial by Maurizio Monge, MIT. The twelve SVGs come from the pinned Lichess tree above.
+The license and copyright notice are in docs/licenses/FANTASY-MIT.txt.
+
+The twelve standard Firi chess SVGs by James Faure come from PyChess Variants:
+https://github.com/pychess/pychess-variants/tree/2d9d7a12b5628ac240f9a61b7a3325cf08447355/static/images/pieces/firi
+CC BY 4.0 International. Original SVG contents are retained under renamed files.
+See docs/licenses/FIRI-CC-BY-4.0.txt and https://github.com/jfaure/Firi-pieceset
+
 Upstream artwork credits and licenses:
 https://github.com/lichess-org/lila/blob/63b61af64fcb1e58e0f35c0c742b242ed22d58f3/COPYING.md

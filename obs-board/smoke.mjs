@@ -1735,6 +1735,165 @@ try {
   await expect(captureBoard.locator('[data-mark="box"]')).toHaveCount(1);
   await expect(reopened.getByText("Queen wins the file")).toBeVisible();
 
+  await position("1. e4 e5 *");
+  await setArtwork("Neo", "Merida");
+  await button("Appearance").click();
+  await page
+    .getByText("Site references · Take Take Take and Chess24", { exact: true })
+    .click();
+  await expect(
+    page.getByRole("link", { name: "View Take Take Take screenshot" }),
+  ).toHaveAttribute(
+    "href",
+    /srikanthamsa\/snse\/blob\/.+\/taketaketake-start\.png$/,
+  );
+  await expect(
+    page.getByRole("link", { name: "View Chess24 community artwork archive" }),
+  ).toHaveAttribute("href", /orklann\/chess24\/tree\//);
+  await page
+    .getByRole("button", { name: /Broadcast Lavender Offline look/ })
+    .click();
+  await expect(page.getByLabel("Light squares")).toHaveValue("#b6adcb");
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Cburnett",
+  );
+  await page
+    .getByRole("button", { name: /Archive Walnut Offline look/ })
+    .click();
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Spatial",
+  );
+  await expect(page.getByLabel("Board finish")).toHaveValue("Woodgrain");
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "Merida",
+  );
+  await page
+    .getByRole("heading", { name: "Board appearance" })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(evidence, "site-references.png") });
+
+  const sidePicker = page.getByRole("group", { name: "Apply artwork to" });
+  await sidePicker.getByRole("button", { name: "Black", exact: true }).click();
+  await page.getByLabel("Artwork source").selectOption("PyChess Variants");
+  const blackCards = page.getByRole("group", {
+    name: "Black piece set previews",
+  });
+  await expect(blackCards.getByRole("button")).toHaveCount(1);
+  await blackCards.getByRole("button", { name: "Use Firi for Black" }).click();
+  await page.getByText("Full set and credits · Firi", { exact: true }).click();
+  const credits = page.locator(".artwork-full-set");
+  await expect(credits).toContainText("James Faure · CC BY 4.0");
+  await expect(credits.locator("img")).toHaveCount(12);
+  await expect
+    .poll(() =>
+      credits
+        .locator("img")
+        .evaluateAll((images) =>
+          images.every((img) => img.complete && img.naturalWidth > 0),
+        ),
+    )
+    .toBe(true);
+  await page.screenshot({ path: path.join(evidence, "firi-credits.png") });
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Spatial",
+  );
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "Firi",
+  );
+  await expect(captureBoard.locator('[data-piece-set="Spatial"]')).toHaveCount(
+    16,
+  );
+  await expect(captureBoard.locator('[data-piece-set="Firi"]')).toHaveCount(16);
+  await button("Tournament Wood").click();
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "Firi",
+  );
+  await sidePicker.getByRole("button", { name: "Both", exact: true }).click();
+  await page.getByRole("button", { name: "Use Firi for both sides" }).click();
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "",
+  );
+  await expect(captureBoard.locator('[data-piece-set="Firi"]')).toHaveCount(32);
+  await page
+    .getByLabel("Black piece set", { exact: true })
+    .selectOption("Spatial");
+
+  const importPack = page.getByLabel("Import local piece pack");
+  const makePack = (uppercase) =>
+    ["w", "b"].flatMap((color) =>
+      ["K", "Q", "R", "B", "N", "P"].map((piece) => {
+        const filename = color + piece + ".png";
+        return {
+          name: uppercase ? filename.toUpperCase() : filename,
+          mimeType: "image/png",
+          buffer: Buffer.from(popImage, "base64"),
+        };
+      }),
+    );
+  await page.evaluate(() => {
+    const original = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      if (file.name !== "WK.PNG") return original.call(this, file);
+      const reader = this;
+      window.finishPackRead = () =>
+        new Promise((resolve) => {
+          FileReader.prototype.readAsDataURL = original;
+          reader.addEventListener("loadend", resolve, { once: true });
+          original.call(reader, file);
+        });
+    };
+  });
+  await importPack.setInputFiles(makePack(true));
+  await expect
+    .poll(() => page.evaluate(() => !!window.finishPackRead))
+    .toBe(true);
+  await importPack.setInputFiles(makePack(false));
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Custom",
+  );
+  await page.evaluate(() => window.finishPackRead());
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "Spatial",
+  );
+  await button("Close").click();
+  const catalogSave = await download(
+    "Save project",
+    "artwork-catalog.obsboard.json",
+  );
+  const packProject = JSON.parse(await readFile(catalogSave));
+  assert(packProject.assets.some((asset) => asset.name === "wK.png"));
+  assert(!packProject.assets.some((asset) => asset.name === "WK.PNG"));
+  await page.getByLabel("Open board project file").setInputFiles(catalogSave);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await expect(captureBoard.locator('[data-piece-set="Custom"]')).toHaveCount(
+    16,
+  );
+  await expect(captureBoard.locator('[data-piece-set="Spatial"]')).toHaveCount(
+    16,
+  );
+
+  packProject.title = "Missing local artwork";
+  packProject.customPieces = {};
+  await page
+    .getByLabel("Open board project file")
+    .setInputFiles({
+      name: "missing-pack.obsboard.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(packProject)),
+    });
+  await expect(
+    page.getByRole("heading", { name: "Missing local artwork" }),
+  ).toBeVisible();
+  await button("Appearance").click();
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Custom",
+  );
+  await expect(
+    page.getByText("Neo artwork fills any missing pieces in the local pack."),
+  ).toBeVisible();
+  await button("Close").click();
+  await setArtwork("Staunton 3D");
+
   // A browser lacking Canvas still loads the same saved project and shows flat art.
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
@@ -1754,7 +1913,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, appearance presets, and 2D/2.5D/3D rendering including thickness, castling, capture, orientation, matching frames, mixed saves, and fallback.",
+    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, and overlapping local imports.",
   );
 } finally {
   await desktop?.close();

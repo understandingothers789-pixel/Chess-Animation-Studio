@@ -1160,3 +1160,74 @@ dialog > * + * {
   font-size: 0.82rem;
   padding-inline: 8px;
 }
+
+.site-look-references,
+.artwork-full-set {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px;
+}
+.site-look-grid {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+.site-look {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  background: var(--surface);
+  padding: 7px;
+}
+.site-look h3,
+.site-look p,
+.artwork-controls h3 {
+  margin: 0;
+}
+.site-look a,
+.artwork-full-set a {
+  color: #9eddd0;
+  font-size: 0.85rem;
+}
+.site-look .theme-option small {
+  display: block;
+  font-size: 0.75rem;
+}
+.artwork-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+}
+.artwork-controls .button-row {
+  margin-top: 5px;
+}
+.piece-card small {
+  font-size: 0.68rem;
+}
+.artwork-full-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 7px;
+}
+.artwork-full-row figure {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  text-align: center;
+  font-size: 0.72rem;
+}
+.artwork-full-row figure > div {
+  border-radius: 4px;
+}
+.artwork-full-row .piece-visual {
+  display: block;
+  width: 100%;
+  max-width: 46px;
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: auto;
+}

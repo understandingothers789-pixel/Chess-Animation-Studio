@@ -24,6 +24,8 @@ export const palettes = {
   Lavender: ["#e5daf0", "#957ab0"],
   Maple: ["#e8ceab", "#bc7944"],
   Midnight: ["#bccadb", "#344058"],
+  "Broadcast Lavender": ["#b6adcb", "#8878a8"],
+  "Archive Walnut": ["#b79577", "#694939"],
 } as const;
 export const markColors = {
   Gold: "#ffd77c",
@@ -153,6 +155,8 @@ export const pieceSets = [
   "Chessnut",
   "Fantasy",
   "RhosGFX",
+  "Spatial",
+  "Firi",
   ...depthSets,
   "Custom",
 ] as const;

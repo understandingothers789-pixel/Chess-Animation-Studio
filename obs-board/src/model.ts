@@ -141,6 +141,7 @@ export const styleSchema = z.object({
   coordinates: z.boolean(),
   pieceSet,
   blackPieceSet: pieceSet.optional(),
+  captionLayout: z.enum(["inside", "bands"]).optional(),
 });
 const nodeSchema = z.object({
   id,
@@ -152,6 +153,13 @@ const nodeSchema = z.object({
   overlays: z.array(overlaySchema).max(16),
   motion: motionSchema,
   cue: z.string().max(250).optional(),
+  captions: z
+    .object({
+      top: z.string().max(160),
+      bottom: z.string().max(160),
+      timing: z.enum(["whole", "before", "landing"]),
+    })
+    .optional(),
 });
 const assetSchema = z.object({
   id,
@@ -179,7 +187,26 @@ export const projectSchema = z.object({
   version: z.literal(1),
   title: z.string().min(1).max(100),
   selected: id,
-  range: z.object({ start: id, end: id }).optional(),
+  range: z
+    .object({
+      start: id,
+      end: id,
+      targetMs: z.number().int().min(1000).max(600000).optional(),
+    })
+    .optional(),
+  looks: z
+    .array(
+      z.object({
+        id,
+        name: z.string().min(1).max(60),
+        source: moveInput,
+        motion: motionSchema,
+        marks: z.array(markSchema).max(100),
+        overlays: z.array(overlaySchema).max(16),
+      }),
+    )
+    .max(24)
+    .optional(),
   line: id,
   root: id,
   style: styleSchema,
@@ -192,6 +219,7 @@ export const projectSchema = z.object({
 });
 export type Project = z.infer<typeof projectSchema>;
 export type Node = z.infer<typeof nodeSchema>;
+export type MoveLook = NonNullable<Project["looks"]>[number];
 export type Motion = z.infer<typeof motionSchema>;
 export type Mark = z.infer<typeof markSchema>;
 export type Overlay = z.infer<typeof overlaySchema>;
@@ -502,6 +530,13 @@ export function validateProject(data: unknown): Project {
   for (const asset of Object.values(project.customPieces))
     if (!assets.has(asset))
       throw Error("The piece pack refers to a missing image.");
+  const lookIds = new Set<string>();
+  for (const look of project.looks ?? []) {
+    if (lookIds.has(look.id)) throw Error("Duplicate move look IDs.");
+    if (look.overlays.some((overlay) => !assets.has(overlay.asset)))
+      throw Error("A move look is missing its local image.");
+    lookIds.add(look.id);
+  }
   if (
     project.range &&
     (!known.has(project.range.start) || !known.has(project.range.end))

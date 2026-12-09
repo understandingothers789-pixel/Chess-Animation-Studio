@@ -7,7 +7,15 @@ import React, {
   type ReactNode,
 } from "react";
 import { Chess, DEFAULT_POSITION } from "chess.js";
-import { Board, type Frame } from "./Board";
+import { type Frame } from "./Board";
+import { CaptionedBoard } from "./CaptionedBoard";
+import {
+  applyMoveLook,
+  carryMoveLooks,
+  lookUsesAsset,
+  pruneLookMedia,
+  saveMoveLook,
+} from "./moveLooks";
 import {
   heartbeatMs,
   missedHeartbeatLimit,
@@ -223,10 +231,11 @@ function Capture({ session }: { session: string }) {
       className="capture-stage"
       data-playing={playing}
       data-time-ms={at}
+      data-playback-rate={display?.transport?.rate ?? 1}
       data-connection-state={connection}
     >
       {display && connection === "connected" ? (
-        <Board
+        <CaptionedBoard
           project={display.project}
           frame={frame}
           onWheelStep={
@@ -610,7 +619,13 @@ function Editor() {
           const range = current.range && recordingRange(updated, current.range);
           const from = currentClip?.start ?? range?.from ?? 0;
           const to = currentClip?.end ?? range?.to ?? updated.at(-1)!.end;
-          if (current.from === from && current.to === to) return current;
+          const rate = range?.rate ?? current.rate;
+          if (
+            current.from === from &&
+            current.to === to &&
+            current.rate === rate
+          )
+            return current;
           const now = Date.now();
           const previousTime = timed(current, now);
           const at = Math.min(to, from + previousTime - current.from);
@@ -621,6 +636,7 @@ function Editor() {
             from,
             to,
             at,
+            rate,
             epoch: wasPlaying && at < to ? now : null,
           };
         });
@@ -654,11 +670,12 @@ function Editor() {
     if (keepAppearance) {
       const current = projectRef.current;
       next.style = { ...current.style };
-      next.customPieces = { ...current.customPieces };
-      const packImages = new Set(Object.values(current.customPieces));
-      next.assets.push(
-        ...current.assets.filter((asset) => packImages.has(asset.id)),
-      );
+      try {
+        carryMoveLooks(current, next);
+      } catch (cause) {
+        setError((cause as Error).message);
+        return;
+      }
     }
     set(next, false);
     setAnchorOverlay(null);
@@ -748,6 +765,7 @@ function Editor() {
       run: ++run.current,
       clipId: audition?.node.id,
       range: range?.ids,
+      rate: range?.rate,
     });
   }
   function seekMove(local: number) {
@@ -794,6 +812,17 @@ function Editor() {
           end,
         })),
       }),
+      getRecordingRange: () => {
+        const range = recordingRange(clips, project.range);
+        return range
+          ? {
+              from: range.from,
+              to: range.to,
+              duration: range.duration,
+              rate: range.rate,
+            }
+          : null;
+      },
       renderAt: (time: number) => {
         if (!Number.isFinite(time))
           throw Error("Expected a finite time in milliseconds.");
@@ -809,7 +838,7 @@ function Editor() {
       },
     };
     Object.assign(window, { obsChessBoard: api });
-  }, [clips, total]);
+  }, [clips, total, project.range]);
 
   function playMove(input: MoveInput) {
     const old = node.id;
@@ -994,6 +1023,71 @@ function Editor() {
   const exportCues = useStableAction((content: string) =>
     download(fileName + "-OBS-cues.txt", content, "text/plain"),
   );
+  const updateCaption = useStableAction(
+    (captions: NonNullable<Node["captions"]>) =>
+      updateMove((step) => {
+        step.captions = captions;
+      }),
+  );
+  const captionLayout = useStableAction(
+    (layout: NonNullable<Style["captionLayout"]>) =>
+      style("captionLayout", layout),
+  );
+  const savedRange = useMemo(
+    () =>
+      project.range &&
+      clips.some((clip) => clip.node.id === project.range?.start) &&
+      clips.some((clip) => clip.node.id === project.range?.end)
+        ? recordingRange(clips, project.range)
+        : undefined,
+    [clips, project.range],
+  );
+  const saveLook = useStableAction((name: string) => {
+    let id: string | undefined;
+    edit((draft) => {
+      id = saveMoveLook(draft, node, name);
+    });
+    if (id) setStatus(`Saved move look “${name.trim()}”.`);
+    return id;
+  });
+  const applyLook = useStableAction((id: string, toRange: boolean) => {
+    const ids = new Set(
+      toRange
+        ? (savedRange?.clips.map((clip) => clip.node.id) ?? [])
+        : [node.id],
+    );
+    if (!ids.size) return;
+    let applied = false;
+    edit((draft) => {
+      const look = draft.looks?.find((item) => item.id === id);
+      if (!look) return;
+      const unused: string[] = [];
+      draft.nodes = draft.nodes.map((step) => {
+        if (!ids.has(step.id)) return step;
+        unused.push(...step.overlays.map((overlay) => overlay.asset));
+        return applyMoveLook(step, look);
+      });
+      pruneLookMedia(draft, unused);
+      applied = true;
+    });
+    if (applied)
+      setStatus(
+        ids.size === 1
+          ? "Applied move look."
+          : `Applied move look to ${ids.size} moves.`,
+      );
+  });
+  const deleteLook = useStableAction((id: string) =>
+    edit((draft) => {
+      const look = draft.looks?.find((item) => item.id === id);
+      if (!look) return;
+      draft.looks = draft.looks?.filter((item) => item.id !== id);
+      pruneLookMedia(
+        draft,
+        look.overlays.map((overlay) => overlay.asset),
+      );
+    }),
+  );
   const anchorMode = node.overlays.find(
     (overlay) => overlay.id === anchorOverlay,
   )?.square;
@@ -1035,7 +1129,11 @@ function Editor() {
   if (boardOnly)
     return (
       <main className="capture-stage board-only">
-        <Board project={project} frame={frame} onWheelStep={wheelStep} />
+        <CaptionedBoard
+          project={project}
+          frame={frame}
+          onWheelStep={wheelStep}
+        />
         <button className="leave-board" onClick={() => setBoardOnly(false)}>
           Back to editor · Esc
         </button>
@@ -1152,7 +1250,7 @@ function Editor() {
             </div>
           )}
           <div className="board-wrap">
-            <Board
+            <CaptionedBoard
               project={project}
               frame={frame}
               interactive={!playing || !!anchorOverlay}
@@ -1209,7 +1307,19 @@ function Editor() {
               )}
             </div>
             <span className="clock">
-              {seconds(transport ? at : (clip?.end ?? 0))} / {seconds(total)}
+              {transport?.range ? (
+                <>
+                  {seconds((at - transport.from) / (transport.rate ?? 1))} /{" "}
+                  {seconds(
+                    (transport.to - transport.from) / (transport.rate ?? 1),
+                  )}
+                </>
+              ) : (
+                <>
+                  {seconds(transport ? at : (clip?.end ?? 0))} /{" "}
+                  {seconds(total)}
+                </>
+              )}
             </span>
           </div>
           {clip ? (
@@ -1491,6 +1601,12 @@ function Editor() {
               report={setError}
               inspectedOverlay={inspectedOverlay}
               pickSquare={pickOverlaySquare}
+              changeCaption={updateCaption}
+              changeCaptionLayout={captionLayout}
+              rangeLookCount={savedRange?.clips.length ?? 0}
+              saveLook={saveLook}
+              applyLook={applyLook}
+              deleteLook={deleteLook}
               copyMarks={copyMarks}
               pasteMarks={pasteMarks}
             />
@@ -1743,7 +1859,10 @@ function Editor() {
                       ),
                     );
                     const keep = draft.assets.filter(
-                      (asset) => !old.has(asset.id) || used.has(asset.id),
+                      (asset) =>
+                        !old.has(asset.id) ||
+                        used.has(asset.id) ||
+                        lookUsesAsset(draft, asset.id),
                     );
                     if (
                       keep.length + entries.length > 30 ||

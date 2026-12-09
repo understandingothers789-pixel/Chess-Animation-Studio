@@ -9,13 +9,16 @@ export type Transport = {
   run: number;
   clipId?: string;
   range?: NonNullable<Project["range"]>;
+  rate?: number;
 };
 
 export function timed(transport: Transport, now = Date.now()) {
   return Math.min(
     transport.to,
     transport.at +
-      (transport.epoch === null ? 0 : Math.max(0, now - transport.epoch)),
+      (transport.epoch === null
+        ? 0
+        : Math.max(0, now - transport.epoch) * (transport.rate ?? 1)),
   );
 }
 
@@ -25,15 +28,32 @@ export function recordingRange(clips: Clip[], range?: Project["range"]) {
   const last = clips.findIndex((clip) => clip.node.id === range?.end);
   const start = first < 0 || last < 0 ? 0 : Math.min(first, last);
   const end = first < 0 || last < 0 ? clips.length - 1 : Math.max(first, last);
+  const from = clips[start].start;
+  const to = clips[end].end;
+  const sourceDuration = to - from;
+  const targetMs = first >= 0 && last >= 0 ? range?.targetMs : undefined;
+  const duration = targetMs ?? sourceDuration;
+  const ids: NonNullable<Project["range"]> = {
+    start: clips[start].node.id,
+    end: clips[end].node.id,
+    targetMs,
+  };
   return {
     clips: clips.slice(start, end + 1),
-    from: clips[start].start,
-    to: clips[end].end,
-    ids: { start: clips[start].node.id, end: clips[end].node.id },
+    from,
+    to,
+    duration,
+    sourceDuration,
+    rate: sourceDuration / duration,
+    ids,
   };
 }
 
-export function recordingCues(clips: Clip[], assets: Project["assets"]) {
+export function recordingCues(
+  clips: Clip[],
+  assets: Project["assets"],
+  rate = 1,
+) {
   const origin = clips[0]?.start ?? 0;
   const names = new Map(assets.map((asset) => [asset.id, asset.name]));
   return clips
@@ -61,5 +81,6 @@ export function recordingCues(clips: Clip[], assets: Project["assets"]) {
           : []),
       ];
     })
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.at - b.at)
+    .map((cue) => ({ ...cue, at: cue.at / rate }));
 }

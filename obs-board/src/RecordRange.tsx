@@ -27,11 +27,22 @@ export const RecordRange = memo(function RecordRange({
     [clips, project.range],
   );
   const [showCues, setShowCues] = useState(false);
+  const [target, setTarget] = useState("");
   const cues = useMemo(
-    () => (showCues ? recordingCues(range?.clips ?? [], project.assets) : []),
+    () =>
+      showCues
+        ? recordingCues(range?.clips ?? [], project.assets, range?.rate)
+        : [],
     [showCues, range, project.assets],
   );
   if (!range) return null;
+  const fit = (targetMs?: number) => {
+    if (targetMs === undefined) {
+      const { start, end } = range.ids;
+      setRange({ start, end });
+    } else setRange({ ...range.ids, targetMs });
+  };
+  const requested = Math.round(Number(target) * 1000);
   const choices = clips.map(({ node }, i) => (
     <option key={node.id} value={node.id}>
       {i + 1}. {node.san}
@@ -66,13 +77,71 @@ export const RecordRange = memo(function RecordRange({
           </select>
         </label>
       </div>
+      <details className="range-fit">
+        <summary>Fit to length</summary>
+        <div className="button-row" role="group" aria-label="Target presets">
+          {[15, 30, 60].map((duration) => (
+            <button
+              key={duration}
+              type="button"
+              aria-pressed={range.ids.targetMs === duration * 1000}
+              onClick={() => {
+                setTarget(String(duration));
+                fit(duration * 1000);
+              }}
+            >
+              {duration} s
+            </button>
+          ))}
+          {range.ids.targetMs && (
+            <button
+              type="button"
+              onClick={() => {
+                setTarget("");
+                fit();
+              }}
+            >
+              Use original timing
+            </button>
+          )}
+        </div>
+        <div className="look-controls">
+          <label>
+            Target seconds
+            <input
+              type="number"
+              min="1"
+              max="600"
+              step="0.001"
+              placeholder={String(range.duration / 1000)}
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={
+              !Number.isFinite(requested) ||
+              requested < 1000 ||
+              requested > 600000
+            }
+            onClick={() => fit(requested)}
+          >
+            Fit range
+          </button>
+        </div>
+        {range.ids.targetMs && (
+          <p className="muted small">
+            Source {seconds(range.sourceDuration)} · {range.rate.toFixed(2)}×
+            playback speed
+          </p>
+        )}
+      </details>
       <div className="button-row">
         <button className="primary" onClick={() => playRange(range)}>
           Replay range
         </button>
-        <output aria-label="Range runtime">
-          {seconds(range.to - range.from)}
-        </output>
+        <output aria-label="Range runtime">{seconds(range.duration)}</output>
       </div>
       {selected.move && (
         <label>
@@ -101,7 +170,7 @@ export const RecordRange = memo(function RecordRange({
           onClick={() =>
             exportCues(
               [
-                `${project.title} · ${seconds(range.to - range.from)}`,
+                `${project.title} · ${seconds(range.duration)}`,
                 ...cues.map(
                   (cue) => `${seconds(cue.at)}  ${cue.kind}  ${cue.text}`,
                 ),

@@ -1,6 +1,9 @@
 import React, { memo, useEffect, useState } from "react";
 import { defaultMemeDuration, memeDuration } from "./gifTiming";
 import { canSeekGif } from "./gifFrames";
+import { CaptionEditor } from "./CaptionEditor";
+import { MoveLookEditor } from "./MoveLookEditor";
+import { pruneLookMedia } from "./moveLooks";
 import { ReactionPicker, type Reaction } from "./ReactionPicker";
 import {
   accentEffects,
@@ -45,6 +48,12 @@ export const Inspector = memo(function Inspector({
   setTool,
   inspectedOverlay,
   pickSquare,
+  changeCaption,
+  changeCaptionLayout,
+  rangeLookCount,
+  saveLook,
+  applyLook,
+  deleteLook,
 }: {
   project: Project;
   node: Node;
@@ -58,6 +67,14 @@ export const Inspector = memo(function Inspector({
   setTool: (tool: "move" | Mark["kind"]) => void;
   inspectedOverlay?: string;
   pickSquare: (id: string) => void;
+  changeCaption: (caption: NonNullable<Node["captions"]>) => void;
+  changeCaptionLayout: (
+    layout: NonNullable<Project["style"]["captionLayout"]>,
+  ) => void;
+  rangeLookCount: number;
+  saveLook: (name: string) => string | undefined;
+  applyLook: (id: string, range: boolean) => void;
+  deleteLook: (id: string) => void;
 }) {
   useEffect(() => {
     if (!inspectedOverlay) return;
@@ -193,6 +210,7 @@ export const Inspector = memo(function Inspector({
           <a href="#board-marks">Marks</a>
           <a href="#move-animation">Animation</a>
           <a href="#reaction-gifs">Reaction GIFs</a>
+          <a href="#move-captions">Captions</a>
         </nav>
       )}
       <section className="card" id="board-marks">
@@ -320,6 +338,14 @@ export const Inspector = memo(function Inspector({
         <>
           <section className="card" id="move-animation">
             <h2>Move animation</h2>
+            <MoveLookEditor
+              node={node}
+              looks={project.looks}
+              rangeCount={rangeLookCount}
+              saveLook={saveLook}
+              applyLook={applyLook}
+              deleteLook={deleteLook}
+            />
             <div className="fields">
               <label>
                 Main motion
@@ -782,19 +808,7 @@ export const Inspector = memo(function Inspector({
                           draft.overlays = draft.overlays.filter(
                             (item) => item.id !== overlay.id,
                           );
-                          if (
-                            !p.nodes.some((step) =>
-                              step.overlays.some(
-                                (item) => item.asset === overlay.asset,
-                              ),
-                            ) &&
-                            !Object.values(p.customPieces).includes(
-                              overlay.asset,
-                            )
-                          )
-                            p.assets = p.assets.filter(
-                              (asset) => asset.id !== overlay.asset,
-                            );
+                          pruneLookMedia(p, [overlay.asset]);
                         })
                       }
                     >
@@ -807,6 +821,12 @@ export const Inspector = memo(function Inspector({
           </section>
         </>
       )}
+      <CaptionEditor
+        node={node}
+        layout={project.style.captionLayout}
+        change={changeCaption}
+        changeLayout={changeCaptionLayout}
+      />
     </div>
   );
 });

@@ -1113,10 +1113,206 @@ try {
     page.getByRole("heading", { name: "Migrated draft" }),
   ).toBeVisible();
 
+  // Configure the three features together across a second PGN.
+  await position('[Event "Author a look"]\n\n1. e4 e5 2. Nf3 *');
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  await rightArrow("e2", "e4");
+  await page.getByLabel("Main motion").selectOption("Ghost trail");
+  await page.getByLabel("Follow-up effect").selectOption("Board ripple");
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "look-burst.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(popImage, "base64"),
+  });
+  await page.getByRole("link", { name: "Captions", exact: true }).click();
+  await page.getByLabel("Top caption").fill("Find White’s best move");
+  await page.getByLabel("Bottom caption").fill("Pause and predict");
+  await page.getByLabel("Caption timing").selectOption("before");
+  const topCaption = reopened.locator('[data-caption-slot="top"]');
+  const bottomCaption = reopened.locator('[data-caption-slot="bottom"]');
+  await page
+    .getByRole("region", { name: "Move timeline" })
+    .getByRole("button", { name: /^Before move/ })
+    .click();
+  await expect(topCaption).toHaveText("Find White’s best move");
+  await expect(bottomCaption).toHaveText("Pause and predict");
+  await expect(page.locator('[data-caption-slot="top"]')).toHaveText(
+    "Find White’s best move",
+  );
+  await page
+    .getByRole("region", { name: "Move timeline" })
+    .getByRole("button", { name: /^During move/ })
+    .click();
+  await expect(topCaption).toHaveCount(0);
+  await page.getByLabel("Caption timing").selectOption("landing");
+  await page
+    .getByRole("region", { name: "Move timeline" })
+    .getByRole("button", { name: /^On landing/ })
+    .click();
+  await expect(topCaption).toHaveText("Find White’s best move");
+
+  const squareCapture = await captureBoard.boundingBox();
+  await page.getByLabel("Capture caption layout").selectOption("bands");
+  await expect(reopened.locator(".board-display")).toHaveAttribute(
+    "data-caption-layout",
+    "bands",
+  );
+  const withBands = await captureBoard.boundingBox();
+  const upper = await topCaption.boundingBox();
+  const lower = await bottomCaption.boundingBox();
+  assert(withBands.width < squareCapture.width);
+  assert(Math.abs(withBands.width - withBands.height) < 1);
+  assert(
+    upper.y + upper.height <= withBands.y &&
+      lower.y >= withBands.y + withBands.height - 1,
+  );
+  await reopened.screenshot({
+    path: path.join(evidence, "capture-captions.png"),
+  });
+  await page.getByLabel("Capture caption layout").selectOption("inside");
+  await expect(reopened.locator(".board-display")).toHaveAttribute(
+    "data-caption-layout",
+    "inside",
+  );
+  await button("Stop").click();
+
+  await page.getByText(/^Move Looks$/).click();
+  await page.getByLabel("Look name").fill("Tactical launch");
+  await button("Save current look").click();
+  await expect(
+    page.getByLabel("Saved move look").locator("option:checked"),
+  ).toHaveText("Tactical launch");
+  const lookImage = page
+    .locator(".layer-list details")
+    .filter({ hasText: /look-burst.png/ });
+  await lookImage.locator("summary").click();
+  await lookImage
+    .getByRole("button", { name: "Remove overlay", exact: true })
+    .click();
+  const savedLooks = JSON.parse(
+    await readFile(
+      await download("Save project", "look-source.obsboard.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(savedLooks.nodes[1].overlays.length, 0);
+  assert.equal(savedLooks.looks[0].overlays.length, 1);
+  assert(savedLooks.assets.some((asset) => asset.name === "look-burst.png"));
+
+  await position('[Event "Reuse across games"]\n\n1. d4 d5 2. Nc3 *');
+  await button("Next position").click();
+  await button("Record range").click();
+  await page.getByLabel("End move").selectOption({ label: "2. d5" });
+  await page.getByLabel("Narration cue for d4").fill("Take the center");
+  await button("Marks & effects").click();
+  await page.getByRole("link", { name: "Captions", exact: true }).click();
+  await page.getByLabel("Bottom caption").fill("Occupy the center");
+  await page.getByText(/^Move Looks · 1$/).click();
+  await page
+    .getByLabel("Saved move look")
+    .selectOption({ label: "Tactical launch" });
+  await button("Apply to this move").click();
+  await expect(page.getByLabel("Main motion")).toHaveValue("Ghost trail");
+  await expect(page.getByLabel("Follow-up effect")).toHaveValue("Board ripple");
+  await expect(bottomCaption).toHaveText("Occupy the center");
+  await button("Apply to 2 moves in range").click();
+  await expect(page.locator(".notice")).toHaveText(
+    "Applied move look to 2 moves.",
+  );
+  const lookResultPath = await download(
+    "Save project",
+    "look-result.obsboard.json",
+  );
+  const lookResult = JSON.parse(await readFile(lookResultPath, "utf8"));
+  assert.deepEqual(
+    lookResult.nodes
+      .slice(1, 3)
+      .map((step) => [
+        step.motion.preset,
+        step.marks[0].from,
+        step.marks[0].to,
+        step.overlays[0].square,
+      ]),
+    [
+      ["Ghost trail", "d2", "d4", "start"],
+      ["Ghost trail", "d7", "d5", "start"],
+    ],
+  );
+  assert.equal(lookResult.nodes[1].cue, "Take the center");
+  assert.equal(lookResult.nodes[1].captions.bottom, "Occupy the center");
+  assert.equal(lookResult.nodes[2].captions, undefined);
+  assert.equal(lookResult.nodes[3].motion.preset, "Slide");
+  assert.equal(lookResult.assets.length, 1);
+  assert.notEqual(
+    lookResult.nodes[1].overlays[0].id,
+    lookResult.nodes[2].overlays[0].id,
+  );
+
+  await button("Moves & puzzle").click();
+  await expect(
+    page.getByRole("region", { name: "Record range controls" }),
+  ).toBeVisible();
+  const nativeTimeline = await page.evaluate(() =>
+    window.obsChessBoard.getTimeline(),
+  );
+  await page.getByText("Fit to length", { exact: true }).click();
+  await button("30 s").click();
+  await expect(page.getByLabel("Range runtime")).toHaveText("30.00 s");
+  const fittedThirty = await page.evaluate(() =>
+    window.obsChessBoard.getRecordingRange(),
+  );
+  assert.equal(fittedThirty.duration, 30000);
+  await page.getByLabel("Target seconds").fill("2.4");
+  await button("Fit range").click();
+  await expect(page.getByLabel("Range runtime")).toHaveText("2.40 s");
+  const fitted = await page.evaluate(() =>
+    window.obsChessBoard.getRecordingRange(),
+  );
+  assert.equal(fitted.duration, 2400);
+  assert.equal(fitted.rate, (fitted.to - fitted.from) / 2400);
+  assert.deepEqual(
+    await page.evaluate(() => window.obsChessBoard.getTimeline()),
+    nativeTimeline,
+  );
+  await page.getByText("Cue sheet", { exact: true }).click();
+  const cueExport = await download("Download cue sheet", "fitted-cues.txt");
+  const cueBody = await readFile(cueExport, "utf8");
+  assert.match(cueBody, /2.40 s/);
+  assert.match(cueBody, /0.00 s  Narration  Take the center/);
+  assert(cueBody.includes(`${(1.3 / fitted.rate).toFixed(2)} s  Land  d4`));
+  const playStart = performance.now();
+  await button("Replay range").click();
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect
+    .poll(async () =>
+      Number(await captureStage.getAttribute("data-playback-rate")),
+    )
+    .toBeCloseTo(fitted.rate);
+  await expect(captureStage).toHaveAttribute("data-playing", "false", {
+    timeout: 6500,
+  });
+  const wallDuration = performance.now() - playStart;
+  assert(wallDuration >= 2050 && wallDuration < 3500);
+  await expect(captureBoard).toHaveAttribute("data-fen", /3p4\/3P4/);
+  await expect(captureStage).toHaveAttribute("data-time-ms", String(fitted.to));
+  await button("Stop").click();
+
+  const finished = await download(
+    "Save project",
+    "finished-short.obsboard.json",
+  );
+  await page.getByLabel("Open board project file").setInputFiles(finished);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await expect(bottomCaption).toHaveText("Occupy the center");
+  await button("Record range").click();
+  await expect(page.getByLabel("Range runtime")).toHaveText("2.40 s");
+  await page.screenshot({ path: path.join(evidence, "short-production.png") });
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft migration and compact saves, stale capture recovery, keyboard board navigation, responsive layouts.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft migration and compact saves, stale capture recovery, keyboard board navigation, responsive layouts, fitted runtimes, capture captions, and portable move looks.",
   );
 } finally {
   await desktop?.close();

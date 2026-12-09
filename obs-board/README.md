@@ -32,12 +32,26 @@ Use **Pick square on board** in the overlay to place it directly on a square. Th
 
 The reaction art is original. The queen and en passant ideas draw on public community examples, and the set includes general chess reactions. [Queen blunder reference](https://github.com/gvkunchev/BotezGambitDetector) · [En passant reference](https://github.com/Minimal-Alexi/Chess-Engine-API/issues/8)
 
+## Add capture captions
+
+Select a move or the starting position, then open **Marks & effects → Captions**. Enter a **Top caption**, a **Bottom caption**, or both. Choose **Whole move**, **Before move**, or **On landing** for timed playback. A narration cue can be copied into the bottom caption with one click.
+
+**Inside board edges** fits an existing square capture. **Bands above and below board** reserves two stable text areas and makes the square board smaller within the capture window. Choose the layout before framing the source in OBS. Keep captions short for easier reading on a phone.
+
+## Reuse a Move Look
+
+In **Marks & effects → Move animation → Move Looks**, name and save a move’s motion, marks, follow-up effect, and memes. Select the saved look to apply it to one move or an explicitly selected recording range. Marks tied to the source move’s start and landing squares follow the new move. Fixed overlay squares stay fixed. The action can be undone, and the destination move keeps its captions and narration cue.
+
+The library and any images it needs are embedded in **Save project**. Pasting another PGN or FEN carries the current look library into the new game.
+
 ## Record with the V5.67 OBS scene
 
 1. In OBS, duplicate **01 | Shorts - Board + Facecam** and keep its **1080 × 1920** portrait canvas.
 2. Open the board’s capture window. In the duplicate scene, add a **Window Capture** source and select **OBS Chess Board — Capture**. Resize the browser window toward a square, then crop away browser borders and any black margins. Reset or recalibrate the previous website source’s crop and zoom for this window.
 3. In **Edit Transform**, fit the cropped board to **752 × 752** at **X 164, Y 334**. Keep the facecam at **752 × 423**, **X 164, Y 1209**, and keep the existing mic and camera sources.
 4. Start recording in OBS. Step through the puzzle in the editor, click **Play sequence**, or open **Moves & puzzle → Record range** to set inclusive start and end moves. Check the runtime, add optional narration notes, and use **Replay range**. The downloadable cue sheet lists times relative to the start of the range. The capture window reconnects to the editor after a refresh. When it loses contact, it shows a disconnected message instead of continuing to display a frozen position. Use **Reconnect capture** in the editor to reattach.
+
+In **Record range → Fit to length**, choose 15, 30, or 60 seconds, or enter a custom target from 1 to 600 seconds. **Replay range** scales playback and the cue sheet together while preserving the authored timeline. **Use original timing** clears the target.
 
 | Source | X | Y | Width | Height |
 | --- | ---: | ---: | ---: | ---: |
@@ -49,6 +63,7 @@ The reaction art is original. The queen and en passant ideas draw on public comm
 **Copy FEN** takes the visible position. If the clipboard is unavailable, the board opens a read-only copy dialog with the FEN selected. **Export PGN** saves the active line and includes setup tags for custom starting positions. PGN import keeps nested variations. PGN export uses the line you selected. Use the saved `.obsboard.json` project for alternate lines, marks, motion, overlays and custom artwork. Chess Animation Studio can use the FEN and PGN through its existing import workflow. A future Studio frame adapter can use the following browser API.
 
 - `window.obsChessBoard.getTimeline()` returns the active line’s duration in milliseconds and the `id`, `san`, `start` and `end` of each move.
+- `window.obsChessBoard.getRecordingRange()` returns the authored start and end, fitted duration, and playback speed for the current range.
 - `window.obsChessBoard.renderAt(ms)` pauses at a clamped time in the active line. Allow the browser to paint the next frame before taking a screenshot. When seeking into an image overlay for the first time, allow its image to load and the GIF frames to decode. The capture popup receives the same seek.
 - GIF frame seeking uses the browser’s `ImageDecoder` to load frames on demand. Browsers without that decoder show a still preview. Current Chrome or Edge supports frame-accurate playback. Local images are limited to 4 MiB each and projects to 20 million characters of embedded image data.
 

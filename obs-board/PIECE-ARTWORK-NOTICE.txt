@@ -1,0 +1,19 @@
+OBS Chess Board additional piece artwork
+
+The following twelve-piece SVG sets are redistributed unchanged from Lichess:
+https://github.com/lichess-org/lila/tree/63b61af64fcb1e58e0f35c0c742b242ed22d58f3/public/piece
+
+Chessnut by Alexis Luengas, Apache License 2.0.
+https://github.com/LexLuengas/chessnut-pieces
+The license is included in docs/licenses/CHESSNUT-APACHE-2.0.txt.
+
+Fantasy by Maurizio Monge, MIT License.
+https://github.com/maurimo/chess-art
+The license and copyright notice are in docs/licenses/FANTASY-MIT.txt.
+
+RhosGFX by RhosGFX, CC0 1.0 Universal.
+https://rhosgfx.itch.io/
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Upstream artwork credits and licenses:
+https://github.com/lichess-org/lila/blob/63b61af64fcb1e58e0f35c0c742b242ed22d58f3/COPYING.md

@@ -9,6 +9,9 @@ for (const [name, folder, extension] of [
   ["Neo", "neo", ".png"],
   ["Cburnett", "cburnett", ".svg"],
   ["Merida", "merida", ".svg"],
+  ["Chessnut", "chessnut", ".svg"],
+  ["Fantasy", "fantasy", ".svg"],
+  ["RhosGFX", "rhosgfx", ".svg"],
 ]) {
   const source = path.join(root, "public/pieces", folder);
   artwork[name] = {};
@@ -68,8 +71,11 @@ const noticePaths = [
   "docs/licenses/NIBBLER-PIECES-NOTICE.txt",
   "docs/licenses/CBURNETT-GPL-2.0-or-later.txt",
   "docs/licenses/MERIDA-GPL-2.0-or-later.txt",
+  "docs/licenses/CHESSNUT-APACHE-2.0.txt",
+  "docs/licenses/FANTASY-MIT.txt",
   "docs/THIRD_PARTY.md",
   "obs-board/NEO-ARTWORK-NOTICE.txt",
+  "obs-board/PIECE-ARTWORK-NOTICE.txt",
   "node_modules/react/LICENSE",
   "node_modules/react-dom/LICENSE",
   "node_modules/zod/LICENSE",

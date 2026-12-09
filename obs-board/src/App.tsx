@@ -34,11 +34,13 @@ import {
   type Transport,
 } from "./playback";
 import { MoveTimeline } from "./MoveTimeline";
+import { MarkToolbar, type BoardTool } from "./MarkToolbar";
 import { RecordRange } from "./RecordRange";
 import { Inspector, seconds } from "./Inspector";
 import { MoveList } from "./MoveList";
 import { pieceImage, pieceSetFor, pieceSetLabel } from "./pieces";
 import { PositionEditor } from "./PositionEditor";
+import { ThemePicker } from "./ThemePicker";
 import {
   appendMove,
   clipDuration,
@@ -46,12 +48,13 @@ import {
   defaultStyle,
   exportPgn,
   makeMark,
+  markColors,
+  markCorners,
   newFromPgn,
   newId,
   newMotion,
   newProject,
   openProject,
-  palettes,
   pathTo,
   phaseStart,
   pieceSets,
@@ -67,7 +70,6 @@ import {
 } from "./model";
 
 declare const EXAMPLE_GIF: string;
-type Tool = "move" | Mark["kind"];
 type Display = { project: Project; transport: Transport | null; hint: boolean };
 type CaptureUpdate = Pick<Display, "transport" | "hint"> & {
   project: { snapshot: Project } | { changes: Partial<Project> };
@@ -398,7 +400,9 @@ function Editor() {
   const [anchorOverlay, setAnchorOverlay] = useState<string | null>(null);
   const [inspectedOverlay, setInspectedOverlay] = useState<string>();
   const [rangeOpen, setRangeOpen] = useState(false);
-  const [tool, setTool] = useState<Tool>("move");
+  const [tool, setTool] = useState<BoardTool>("move");
+  const [markColor, setMarkColor] = useState<string>(markColors.Gold);
+  const [squareStyle, setSquareStyle] = useState<"fill" | "box">("fill");
   const [selected, setSelected] = useState<Square | null>(null);
   const [transport, setTransport] = useState<Transport | null>(null);
   const run = useRef(0);
@@ -904,7 +908,31 @@ function Editor() {
     setTransport(null);
   }
 
-  function onBoard(from: Square, to: Square, action: "move" | "mark") {
+  const drawMark = useStableAction(
+    (
+      from: Square,
+      to: Square,
+      action: "move" | "mark",
+      color: string = markColor,
+    ) => {
+      if (anchorOverlay) return;
+      const kind =
+        action === "mark" ? (from === to ? squareStyle : "arrow") : tool;
+      if (kind === "move" || (kind === "arrow" && from === to)) return;
+      const [start, end] =
+        kind === "fill" || kind === "box"
+          ? markCorners(from, to)
+          : [from, kind === "circle" ? from : to];
+      return makeMark(kind, start, end, color);
+    },
+  );
+
+  function onBoard(
+    from: Square,
+    to: Square,
+    action: "move" | "mark",
+    color?: string,
+  ) {
     if (anchorOverlay) {
       if (action !== "move") return;
       const overlay = node.overlays.find((item) => item.id === anchorOverlay);
@@ -928,29 +956,29 @@ function Editor() {
       return;
     }
     setTransport(null);
-    const markType =
-      action === "mark"
-        ? from === to
-          ? "fill"
-          : "arrow"
-        : tool !== "move"
-          ? tool
-          : null;
-    if (markType) {
-      const target = markType === "arrow" ? to : from;
-      if (markType === "arrow" && from === to)
+    if (action === "mark" || tool !== "move") {
+      const mark = drawMark(from, to, action, color);
+      if (!mark)
         return setStatus("Drag from the arrow’s start to its destination.");
       editNode((step) => {
-        const existing = step.marks.findIndex(
-          (item) =>
-            item.phase === "Position" &&
-            item.kind === markType &&
-            item.from === from &&
-            item.to === target,
-        );
-        if (existing >= 0) step.marks.splice(existing, 1);
-        else if (step.marks.length < 100)
-          step.marks.push(makeMark(markType, from, target));
+        const existing = step.marks.findIndex((item) => {
+          if (item.phase !== "Position" || item.kind !== mark.kind)
+            return false;
+          const [start, end] =
+            item.kind === "fill" || item.kind === "box"
+              ? markCorners(item.from, item.to)
+              : [item.from, item.to];
+          return start === mark.from && end === mark.to;
+        });
+        if (existing < 0) {
+          if (step.marks.length < 100) step.marks.push(mark);
+          else
+            throw Error(
+              "This move already has 100 marks. Remove a mark to add another.",
+            );
+        } else if (step.marks[existing].color === mark.color) {
+          step.marks.splice(existing, 1);
+        } else step.marks[existing].color = mark.color;
       });
       return;
     }
@@ -1313,6 +1341,7 @@ function Editor() {
               selected={selected}
               legal={legal}
               onBoard={boardAction}
+              drawMark={drawMark}
               onWheelStep={wheelStep}
             />
           </div>
@@ -1375,6 +1404,14 @@ function Editor() {
               )}
             </span>
           </div>
+          <MarkToolbar
+            tool={tool}
+            setTool={setTool}
+            color={markColor}
+            setColor={setMarkColor}
+            squareStyle={squareStyle}
+            setSquareStyle={setSquareStyle}
+          />
           {clip ? (
             <MoveTimeline
               key={node.id}
@@ -1646,8 +1683,6 @@ function Editor() {
               edit={updateProject}
               editNode={updateMove}
               seek={previewMove}
-              tool={tool}
-              setTool={setTool}
               report={setError}
               inspectedOverlay={inspectedOverlay}
               pickSquare={pickOverlaySquare}
@@ -1748,30 +1783,7 @@ function Editor() {
       )}
       {dialog === "appearance" && (
         <Dialog title="Board appearance" close={() => setDialog(null)}>
-          <div className="button-row">
-            {Object.entries(palettes).map(([name, [light, dark]]) => (
-              <button
-                key={name}
-                aria-pressed={
-                  project.style.light === light && project.style.dark === dark
-                }
-                onClick={() =>
-                  edit((draft) => Object.assign(draft.style, { light, dark }))
-                }
-              >
-                {name}
-              </button>
-            ))}
-            <button
-              onClick={() =>
-                edit((draft) => {
-                  draft.style = { ...defaultStyle };
-                })
-              }
-            >
-              Reset appearance
-            </button>
-          </div>
+          <ThemePicker project={project} edit={updateProject} />
           <div className="fields">
             <label>
               Light squares
@@ -1947,6 +1959,18 @@ function Editor() {
               }}
             />
           </label>
+          <button
+            onClick={() =>
+              edit((draft) => {
+                draft.style = {
+                  ...defaultStyle,
+                  captionLayout: draft.style.captionLayout,
+                };
+              })
+            }
+          >
+            Reset appearance
+          </button>
           <p className="muted small">
             Choose twelve local images you have permission to use. Name them wK,
             wQ, wR, wB, wN, wP and the six corresponding b-prefixed files.

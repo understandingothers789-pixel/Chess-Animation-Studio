@@ -83,14 +83,15 @@ async function position(fen) {
   await page.getByLabel("Position or game text").fill(fen);
   await button("Load position or game").click();
 }
-async function rightArrow(start, end) {
+async function dragBoard(start, end, mouseButton = "right", beforeRelease) {
   await board.scrollIntoViewIfNeeded();
   const from = await tile(start).boundingBox();
   const to = await tile(end).boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down({ button: "right" });
+  await page.mouse.down({ button: mouseButton });
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
-  await page.mouse.up({ button: "right" });
+  await beforeRelease?.();
+  await page.mouse.up({ button: mouseButton });
 }
 async function download(name, filename) {
   const destination = path.join(evidence, filename);
@@ -252,15 +253,15 @@ try {
   await button("Stop").click();
 
   // The sample already has a timed h5–f6 arrow. A board gesture adds a position mark separately.
-  await rightArrow("h5", "f6");
+  await dragBoard("h5", "f6");
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
   await page.getByLabel("Seek selected move").fill("300");
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
   await button("Stop").click();
-  await rightArrow("h5", "f6");
+  await dragBoard("h5", "f6");
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(0);
 
-  await rightArrow("f6", "e8");
+  await dragBoard("f6", "e8");
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
   await button("Undo").click();
   await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(0);
@@ -565,7 +566,7 @@ try {
   await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({ path: path.join(evidence, "pgn-navigation.png") });
   await button("Marks & effects").click();
-  await rightArrow("e4", "e5");
+  await dragBoard("e4", "e5");
   await page
     .locator(".layer-list summary")
     .filter({ hasText: "arrow e4" })
@@ -1117,7 +1118,7 @@ try {
   await position('[Event "Author a look"]\n\n1. e4 e5 2. Nf3 *');
   await button("Next position").click();
   await button("Marks & effects").click();
-  await rightArrow("e2", "e4");
+  await dragBoard("e2", "e4");
   await page.getByLabel("Main motion").selectOption("Ghost trail");
   await page.getByLabel("Follow-up effect").selectOption("Board ripple");
   await page.getByLabel("Add overlay image").setInputFiles({
@@ -1413,10 +1414,107 @@ try {
   await expect(moves.locator('[aria-current="step"]')).toHaveText("Ng1");
   await expect(captureBoard).toHaveAttribute("data-fen", / b KQkq - 999 500$/);
 
+  await position("1. e4 e5 *");
+  await moves.getByRole("button", { name: "e4", exact: true }).click();
+  await button("Appearance").click();
+  await button("Tournament Wood").click();
+  await expect(page.getByLabel("Piece set", { exact: true })).toHaveValue(
+    "Chessnut",
+  );
+  await expect(captureBoard).toHaveAttribute("data-board-finish", "Woodgrain");
+  await expect(captureBoard.locator('[data-piece="e4"]')).toHaveAttribute(
+    "data-piece-set",
+    "Chessnut",
+  );
+  await button("Shorts Studio").click();
+  await expect(page.getByLabel("Dark squares")).toHaveValue("#858585");
+  await expect(captureBoard).toHaveAttribute("data-board-finish", "Flat");
+  await button("Classic Blue").click();
+  await page.getByLabel("Board finish").selectOption("Satin");
+  await page.getByLabel("Piece set", { exact: true }).selectOption("Fantasy");
+  await page
+    .getByLabel("Black piece set", { exact: true })
+    .selectOption("RhosGFX");
+  await page
+    .getByRole("heading", { name: "Board appearance" })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: path.join(evidence, "appearance-presets.png"),
+  });
+  await button("Close").click();
+  await expect(captureBoard).toHaveAttribute("data-board-finish", "Satin");
+  for (const [square, set] of [
+    ["e4", "Fantasy"],
+    ["e8", "RhosGFX"],
+  ]) {
+    const piece = captureBoard.locator(`[data-piece="${square}"]`);
+    await expect(piece).toHaveAttribute("data-piece-set", set);
+    await expect
+      .poll(() => piece.locator("img").evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+
+  await tile("e4").click({ button: "right", modifiers: ["Shift"] });
+  const fills = captureBoard.locator('[data-mark="fill"]');
+  await expect(fills).toHaveAttribute("fill", "#f44343");
+  await tile("e4").click({ button: "right", modifiers: ["Control"] });
+  await expect(fills).toHaveCount(1);
+  await expect(fills).toHaveAttribute("fill", "#248af3");
+
+  await button("Red drawing color").click();
+  await dragBoard("e2", "e4", "right", async () => {
+    await expect(board.locator("[data-mark-preview] line")).toHaveAttribute(
+      "stroke",
+      "#f44343",
+    );
+    await expect(captureBoard.locator('[data-mark="arrow"]')).toHaveCount(0);
+  });
+  await expect(board.locator("[data-mark-preview]")).toHaveCount(0);
+  await expect(
+    captureBoard.locator('[data-mark="arrow"] line'),
+  ).toHaveAttribute("stroke", "#f44343");
+
+  await page.getByLabel("Right-click square").selectOption("box");
+  await tile("h7").click({ button: "right" });
+  await expect(captureBoard.locator('[data-mark="box"]')).toHaveAttribute(
+    "stroke",
+    "#f44343",
+  );
+  await page.getByLabel("Left button").selectOption("fill");
+  await page.getByLabel("Custom drawing color").fill("#40e0d0");
+  await dragBoard("c6", "a4", "left");
+  await expect(
+    captureBoard.locator('[data-mark="fill"][width="3"][height="3"]'),
+  ).toHaveAttribute("fill", "#40e0d0");
+  await page.getByLabel("Left button").selectOption("box");
+  await button("Blue drawing color").click();
+  await dragBoard("d5", "g3", "left");
+  const box = captureBoard.locator('[data-mark="box"][stroke="#248af3"]');
+  await expect(box).toHaveCount(1);
+  assert(Number(await box.getAttribute("width")) > 3);
+  await dragBoard("g5", "d3", "left");
+  await expect(box).toHaveCount(0);
+  await button("Undo").click();
+  await expect(box).toHaveCount(1);
+  await reopened.screenshot({
+    path: path.join(evidence, "capture-colored-marks.png"),
+  });
+
+  const themedProject = await download(
+    "Save project",
+    "themed-marks.obsboard.json",
+  );
+  await page.getByLabel("Open board project file").setInputFiles(themedProject);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await expect(box).toHaveCount(1);
+  await button("Next position").click();
+  await expect(captureBoard.locator("[data-mark]")).toHaveCount(0);
+  await expect(captureBoard).toHaveAttribute("data-board-finish", "Satin");
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, piece sets, square replacement and spillover, range timing and cues, compact drafts, responsive layouts, captions, reusable move looks, rejected malformed media, delayed uploads, timeline drag cancellation, playback through a system-clock change, and 999-ply game navigation.",
+    "PASS: offline editor and capture, chess rules and variations, GIF seek, Undo/Redo, project and PGN export, popup reattachment, reactions and follow-ups, wheel and keyboard navigation, square replacement and spillover, range timing and cues, draft recovery, responsive layouts, captions, reusable move looks, import and playback regressions, 999-ply navigation, appearance presets, mixed offline piece artwork, and colored arrows, squares, fills and boxes.",
   );
 } finally {
   await desktop?.close();

@@ -16,6 +16,7 @@ import {
   defaultSpillScale,
   defaultStyle,
   isAccentEffect,
+  markColors,
   phaseStart,
   phases,
   type Mark,
@@ -29,6 +30,12 @@ export type Frame = {
   clip?: { id: string; time: number; run: number };
   hint?: boolean;
 };
+type BoardGesture = (
+  from: Square,
+  to: Square,
+  mode: "move" | "mark",
+  color?: string,
+) => void;
 
 export function squarePoint(square: Square, black: boolean) {
   const file = square.charCodeAt(0) - 97;
@@ -117,6 +124,16 @@ function ease(p: number, name: Node["motion"]["easing"]) {
 
 const emptySquares: Square[] = [];
 
+function coordinateColor(hex: string) {
+  const channels = [1, 3, 5].map((offset) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const lightness =
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  return lightness > 0.18 ? "#111" : "#fff";
+}
+
 export function Board({
   project,
   frame,
@@ -124,6 +141,7 @@ export function Board({
   selected,
   legal = emptySquares,
   onBoard,
+  drawMark,
   onWheelStep,
   pickSquare,
   pickAnchor,
@@ -137,7 +155,8 @@ export function Board({
   showBounds?: boolean;
   selected?: Square | null;
   legal?: Square[];
-  onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
+  onBoard?: BoardGesture;
+  drawMark?: (...gesture: Parameters<BoardGesture>) => Mark | undefined;
   onWheelStep?: (direction: -1 | 1) => void;
 }) {
   const lookup = useMemo(
@@ -169,6 +188,18 @@ export function Board({
     [current.fen],
   );
   const black = project.style.orientation === "black";
+  const boardColors = useMemo(
+    () =>
+      ({
+        "--light": project.style.light ?? defaultStyle.light,
+        "--dark": project.style.dark ?? defaultStyle.dark,
+        "--light-ink": coordinateColor(
+          project.style.light ?? defaultStyle.light,
+        ),
+        "--dark-ink": coordinateColor(project.style.dark ?? defaultStyle.dark),
+      }) as React.CSSProperties,
+    [project.style.light, project.style.dark],
+  );
   const positionOf = (sq: Square) => squarePoint(sq, black);
   const moving = animated?.move;
   const raw = travelling && motion ? (time - hold) / motion.travel : 0;
@@ -246,7 +277,19 @@ export function Board({
     element.addEventListener("wheel", wheel, { passive: false });
     return () => element.removeEventListener("wheel", wheel);
   }, [wheelEnabled]);
-  const pointer = useRef<{ from: Square; mode: "move" | "mark" } | null>(null);
+  const pointer = useRef<{
+    id: number;
+    from: Square;
+    mode: "move" | "mark";
+    color?: string;
+    target?: Square;
+  } | null>(null);
+  const [markPreview, setMarkPreview] = useState<Mark>();
+  function clearPointer(pointerId: number) {
+    if (pointer.current?.id !== pointerId) return;
+    pointer.current = null;
+    setMarkPreview(undefined);
+  }
   const squareAt = (event: PointerEvent<HTMLDivElement>) => {
     const target = document
       .elementFromPoint(event.clientX, event.clientY)
@@ -347,43 +390,63 @@ export function Board({
       ref={boardElement}
       className="board"
       data-pick-square={pickSquare || undefined}
+      data-board-finish={project.style.boardFinish ?? "Flat"}
       data-fen={current.fen}
       aria-label="Chessboard"
-      style={
-        {
-          "--light": project.style.light ?? defaultStyle.light,
-          "--dark": project.style.dark ?? defaultStyle.dark,
-        } as React.CSSProperties
-      }
+      style={boardColors}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={
         interactive
           ? (event) => {
-              if (event.button !== 0 && event.button !== 2) return;
+              if (pointer.current || (event.button !== 0 && event.button !== 2))
+                return;
               const from = squareAt(event);
               if (!from) return;
               event.preventDefault();
               pointer.current = {
+                id: event.pointerId,
                 from,
                 mode: event.button === 2 ? "mark" : "move",
+                color: event.shiftKey
+                  ? markColors.Red
+                  : event.ctrlKey || event.metaKey
+                    ? markColors.Blue
+                    : undefined,
+                target: from,
               };
               event.currentTarget.setPointerCapture(event.pointerId);
+            }
+          : undefined
+      }
+      onPointerMove={
+        interactive && drawMark
+          ? (event) => {
+              const start = pointer.current;
+              if (!start || start.id !== event.pointerId) return;
+              const to = squareAt(event);
+              if (start.target === to) return;
+              start.target = to;
+              setMarkPreview(
+                to && to !== start.from
+                  ? drawMark(start.from, to, start.mode, start.color)
+                  : undefined,
+              );
             }
           : undefined
       }
       onPointerUp={
         interactive
           ? (event) => {
-              const start = pointer.current,
-                to = squareAt(event);
-              pointer.current = null;
-              if (start && to) onBoard?.(start.from, to, start.mode);
+              const start = pointer.current;
+              if (!start || start.id !== event.pointerId) return;
+              const to = squareAt(event);
+              clearPointer(event.pointerId);
+              if (to) onBoard?.(start.from, to, start.mode, start.color);
             }
           : undefined
       }
-      onLostPointerCapture={() => {
-        pointer.current = null;
-      }}
+      onPointerCancel={(event) => clearPointer(event.pointerId)}
+      onLostPointerCapture={(event) => clearPointer(event.pointerId)}
     >
       <div className="board-stage" style={{ transform: `scale(${camera})` }}>
         <BoardGrid
@@ -488,6 +551,14 @@ export function Board({
           );
         })}
         <Marks marks={marks} black={black} kind="lines" />
+        {interactive && markPreview && (
+          <Marks
+            marks={[{ ...markPreview, opacity: markPreview.opacity * 0.75 }]}
+            black={black}
+            kind={markPreview.kind === "fill" ? "fill" : "lines"}
+            preview
+          />
+        )}
         {follow &&
           motion &&
           moving &&
@@ -598,7 +669,7 @@ const BoardGrid = memo(function BoardGrid({
   legal: Square[];
   pickSquare?: boolean;
   pickAnchor?: Square;
-  onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
+  onBoard?: BoardGesture;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState<Square>("e4");
@@ -696,32 +767,46 @@ function Marks({
   marks,
   black,
   kind,
+  preview = false,
 }: {
   marks: Mark[];
   black: boolean;
   kind: "fill" | "lines";
+  preview?: boolean;
 }) {
   return (
-    <svg className={`marks marks-${kind}`} viewBox="0 0 8 8" aria-hidden="true">
+    <svg
+      className={`marks marks-${kind}`}
+      viewBox="0 0 8 8"
+      aria-hidden="true"
+      data-mark-preview={preview || undefined}
+    >
       {marks
         .filter((mark) =>
           kind === "fill" ? mark.kind === "fill" : mark.kind !== "fill",
         )
         .map((mark) => {
           const [x, y] = squarePoint(mark.from, black);
-          if (mark.kind === "fill")
+          if (mark.kind === "fill" || mark.kind === "box") {
+            const [toX, toY] = squarePoint(mark.to, black);
+            const outline = mark.kind === "box";
+            const inset = outline ? mark.width / 2 + 0.035 : 0;
             return (
               <rect
                 data-mark={mark.kind}
                 key={mark.id}
-                x={x}
-                y={y}
-                width="1"
-                height="1"
-                fill={mark.color}
+                x={Math.min(x, toX) + inset}
+                y={Math.min(y, toY) + inset}
+                width={Math.abs(x - toX) + 1 - 2 * inset}
+                height={Math.abs(y - toY) + 1 - 2 * inset}
+                rx={outline ? 0.07 : undefined}
+                fill={outline ? "none" : mark.color}
+                stroke={outline ? mark.color : undefined}
+                strokeWidth={outline ? mark.width : undefined}
                 opacity={mark.opacity}
               />
             );
+          }
           if (mark.kind === "circle")
             return (
               <circle

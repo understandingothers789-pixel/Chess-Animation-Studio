@@ -18,6 +18,19 @@ export const palettes = {
   Green: ["#eeeed2", "#769656"],
   Slate: ["#f1f0ea", "#89918c"],
   Wood: ["#f0d9b5", "#b58863"],
+  "Classic Blue": ["#dee3e6", "#788a94"],
+  "Ocean Blue": ["#d9e0e6", "#315991"],
+  "Broadcast Gray": ["#f6f6f6", "#858585"],
+  Lavender: ["#e5daf0", "#957ab0"],
+  Maple: ["#e8ceab", "#bc7944"],
+  Midnight: ["#bccadb", "#344058"],
+} as const;
+export const markColors = {
+  Gold: "#ffd77c",
+  Red: "#f44343",
+  Blue: "#248af3",
+  Green: "#26b57b",
+  Purple: "#a967eb",
 } as const;
 const id = z.string().min(1).max(100);
 const color = z.string().regex(/^#[0-9a-f]{6}$/i);
@@ -31,7 +44,7 @@ const moveInput = z.object({
 });
 const markSchema = z.object({
   id,
-  kind: z.enum(["arrow", "fill", "circle"]),
+  kind: z.enum(["arrow", "fill", "box", "circle"]),
   from: square,
   to: square,
   color,
@@ -131,8 +144,17 @@ const motionSchema = z.object({
   accentColor: color.optional(),
   accentSpread: z.number().min(0.5).max(2).optional(),
 });
-export const pieceSets = ["Neo", "Cburnett", "Merida", "Custom"] as const;
+export const pieceSets = [
+  "Neo",
+  "Cburnett",
+  "Merida",
+  "Chessnut",
+  "Fantasy",
+  "RhosGFX",
+  "Custom",
+] as const;
 const pieceSet = z.enum(pieceSets);
+export const boardFinishes = ["Flat", "Satin", "Woodgrain"] as const;
 
 export const styleSchema = z.object({
   light: color,
@@ -141,6 +163,7 @@ export const styleSchema = z.object({
   coordinates: z.boolean(),
   pieceSet,
   blackPieceSet: pieceSet.optional(),
+  boardFinish: z.enum(boardFinishes).optional(),
   captionLayout: z.enum(["inside", "bands"]).optional(),
 });
 const nodeSchema = z.object({
@@ -646,15 +669,29 @@ export function addOverlay(
   step.overlays.push({ id: newId(), asset: asset.id, ...options });
 }
 
-export function makeMark(kind: Mark["kind"], from: Square, to = from): Mark {
+export function makeMark(
+  kind: Mark["kind"],
+  from: Square,
+  to = from,
+  color: string = markColors.Gold,
+): Mark {
   return {
     id: newId(),
     kind,
     from,
     to,
-    color: "#ffd77c",
-    opacity: 0.8,
+    color,
+    opacity: kind === "fill" ? 0.55 : 0.8,
     width: 0.12,
     phase: "Position",
   };
+}
+
+export function markCorners(from: Square, to: Square): [Square, Square] {
+  return [
+    (String.fromCharCode(Math.min(from.charCodeAt(0), to.charCodeAt(0))) +
+      Math.min(+from[1], +to[1])) as Square,
+    (String.fromCharCode(Math.max(from.charCodeAt(0), to.charCodeAt(0))) +
+      Math.max(+from[1], +to[1])) as Square,
+  ];
 }

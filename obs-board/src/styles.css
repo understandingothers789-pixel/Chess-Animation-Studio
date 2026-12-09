@@ -265,6 +265,34 @@ button.dark:hover {
   background: var(--dark);
   color: #f5f1db;
 }
+.board .light {
+  color: var(--light-ink);
+}
+.board .dark {
+  color: var(--dark-ink);
+}
+.board[data-board-finish="Satin"] .tile {
+  background-image: linear-gradient(
+    140deg,
+    #ffffff1c,
+    transparent 58%,
+    #0c141a20
+  );
+}
+.board[data-board-finish="Woodgrain"] .tile {
+  background-image:
+    repeating-linear-gradient(
+      94deg,
+      #331b1016 0 1%,
+      transparent 2% 6%,
+      #fff5dc13 7% 8%,
+      transparent 9% 13%
+    ),
+    linear-gradient(155deg, #fff6d91c, #482a1520);
+}
+.board[data-board-finish="Woodgrain"] .tile:nth-child(3n) {
+  background-position: 17px 0;
+}
 .tile:focus-visible {
   outline-offset: -2px;
   z-index: 1;
@@ -478,6 +506,80 @@ button.dark:hover {
   gap: 12px;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+}
+.theme-options h3 {
+  margin: 0 0 6px;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 6px;
+}
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 5px;
+  min-width: 0;
+}
+.theme-preview {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-around;
+  width: 44px;
+  height: 28px;
+  background: linear-gradient(
+    90deg,
+    var(--sample-light) 50%,
+    var(--sample-dark) 50%
+  );
+  border: 1px solid #ffffff3d;
+  border-radius: 4px;
+}
+.theme-preview img {
+  width: 21px;
+  height: 24px;
+  object-fit: contain;
+}
+.palette-option .theme-preview {
+  width: 31px;
+  height: 21px;
+}
+.mark-toolbar {
+  padding: 7px 0;
+}
+.mark-toolbar p {
+  margin: 4px 0 0;
+}
+.mark-controls,
+.mark-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px;
+}
+.mark-controls > label {
+  font-size: 0.8rem;
+}
+.mark-controls select {
+  min-height: 32px;
+  padding: 4px 6px;
+}
+.mark-swatches button,
+.custom-mark-color input {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 3px;
+}
+.mark-swatches button span {
+  width: 17px;
+  height: 17px;
+  border: 1px solid #1119;
+  border-radius: 4px;
 }
 .piece-option {
   min-width: 0;

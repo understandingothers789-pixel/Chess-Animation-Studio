@@ -30,6 +30,7 @@ import {
   type Mark,
 } from "./model";
 import { SQUARES } from "chess.js";
+import { markLabels } from "./MarkToolbar";
 
 export type Edit = (change: (draft: Project) => void) => void;
 export type EditNode = (
@@ -47,8 +48,6 @@ export const Inspector = memo(function Inspector({
   report,
   copyMarks,
   pasteMarks,
-  tool,
-  setTool,
   inspectedOverlay,
   pickSquare,
   changeCaption,
@@ -66,8 +65,6 @@ export const Inspector = memo(function Inspector({
   report: (message: string) => void;
   copyMarks: () => void;
   pasteMarks: () => void;
-  tool: string;
-  setTool: (tool: "move" | Mark["kind"]) => void;
   inspectedOverlay?: string;
   pickSquare: (id: string) => void;
   changeCaption: (caption: NonNullable<Node["captions"]>) => void;
@@ -218,33 +215,17 @@ export const Inspector = memo(function Inspector({
       )}
       <section className="card" id="board-marks">
         <h2>Board marks</h2>
-        <div className="button-row" role="group" aria-label="Board tools">
-          {(
-            [
-              ["move", "Play moves"],
-              ["arrow", "Arrow"],
-              ["fill", "Square"],
-              ["circle", "Circle"],
-            ] as const
-          ).map(([kind, label]) => (
-            <button
-              key={kind}
-              aria-pressed={tool === kind}
-              onClick={() => setTool(kind)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="muted small">
-          Right-drag an arrow or right-click to highlight a square.
-        </p>
+        {!node.marks.length && (
+          <p className="muted small">
+            Draw on the board to add a mark to this position.
+          </p>
+        )}
         <div className="layer-list">
           {node.marks.map((mark) => (
             <details key={mark.id}>
               <summary>
-                <i style={{ background: mark.color }} />{" "}
-                {mark.kind === "fill" ? "Square" : mark.kind} {mark.from}
+                <i style={{ background: mark.color }} /> {markLabels[mark.kind]}{" "}
+                {mark.from}
                 {mark.from !== mark.to && " → " + mark.to}{" "}
                 <small>{mark.phase}</small>
               </summary>

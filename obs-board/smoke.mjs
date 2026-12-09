@@ -1874,13 +1874,11 @@ try {
 
   packProject.title = "Missing local artwork";
   packProject.customPieces = {};
-  await page
-    .getByLabel("Open board project file")
-    .setInputFiles({
-      name: "missing-pack.obsboard.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(packProject)),
-    });
+  await page.getByLabel("Open board project file").setInputFiles({
+    name: "missing-pack.obsboard.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(packProject)),
+  });
   await expect(
     page.getByRole("heading", { name: "Missing local artwork" }),
   ).toBeVisible();
@@ -1893,6 +1891,88 @@ try {
   ).toBeVisible();
   await button("Close").click();
   await setArtwork("Staunton 3D");
+
+  const standardGlaze = await readCanvas(depthBoard("b1"));
+  await reopened.setViewportSize({ width: 384, height: 384 });
+  await button("Appearance").click();
+  const creatorLooks = page.getByRole("region", { name: "Creator looks" });
+  await expect(creatorLooks.locator('canvas[data-depth="3d"]')).toHaveCount(2);
+  const newLooks = [
+    {
+      label: "Pixel Arena",
+      set: "Pixel Blitz",
+      light: "#c8bbec",
+      screenshot: "creator-pixel.png",
+    },
+    {
+      label: "Pocket Board",
+      set: "Kiwen Suwi",
+      light: "#f9ead8",
+      screenshot: "creator-pocket.png",
+    },
+    {
+      label: "Neon Tactics",
+      set: "Ice & Ember",
+      light: "#b6cddc",
+      screenshot: "creator-neon.png",
+    },
+  ];
+  for (const look of newLooks) {
+    await creatorLooks
+      .getByRole("button", { name: new RegExp(look.label) })
+      .click();
+    await expect(page.getByLabel("Light squares")).toHaveValue(look.light);
+    const pieces = captureBoard.locator(`[data-piece-set="${look.set}"]`);
+    await expect(pieces).toHaveCount(32);
+    if (look.set === "Ice & Ember") {
+      await expect(pieces.locator('canvas[data-depth="3d"]')).toHaveCount(32);
+      assert.notEqual(await readCanvas(depthBoard("b1")), standardGlaze);
+      await expect(
+        page.getByRole("slider", { name: /Edge thickness/ }),
+      ).toHaveCount(0);
+    } else {
+      await expect
+        .poll(() =>
+          pieces
+            .locator("img")
+            .evaluateAll(
+              (images) =>
+                images.length === 32 &&
+                images.every(
+                  (image) => image.complete && image.naturalWidth > 0,
+                ),
+            ),
+        )
+        .toBe(true);
+    }
+    await captureBoard.screenshot({
+      path: path.join(evidence, look.screenshot),
+    });
+  }
+  await page
+    .getByLabel("Black piece set", { exact: true })
+    .selectOption("Kiwen Suwi");
+  await creatorLooks.getByRole("button", { name: /Pixel Arena/ }).click();
+  await expect(page.getByLabel("Black piece set", { exact: true })).toHaveValue(
+    "Kiwen Suwi",
+  );
+  await button("Close").click();
+  const creatorSave = await download(
+    "Save project",
+    "creator-looks.obsboard.json",
+  );
+  await page.getByLabel("Open board project file").setInputFiles(creatorSave);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await expect(
+    captureBoard.locator('[data-piece-set="Pixel Blitz"]'),
+  ).toHaveCount(16);
+  await expect(
+    captureBoard.locator('[data-piece-set="Kiwen Suwi"]'),
+  ).toHaveCount(16);
+  await setArtwork("Ice & Ember");
+  await expect(page.getByLabel("Draft recovery status")).toHaveText(
+    "Draft saved locally",
+  );
 
   // A browser lacking Canvas still loads the same saved project and shows flat art.
   await page.addInitScript(() => {
@@ -1913,7 +1993,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, and overlapping local imports.",
+    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, and creator looks at phone size.",
   );
 } finally {
   await desktop?.close();

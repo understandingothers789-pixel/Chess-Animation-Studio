@@ -2,9 +2,10 @@ import { build } from "esbuild";
 import { readFile, writeFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pixelArtwork } from "./pixel-artwork.mjs";
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
-const artwork = {};
+const artwork = { "Pixel Blitz": pixelArtwork() };
 for (const [name, folder, extension] of [
   ["Neo", "neo", ".png"],
   ["Cburnett", "cburnett", ".svg"],
@@ -14,6 +15,7 @@ for (const [name, folder, extension] of [
   ["RhosGFX", "rhosgfx", ".svg"],
   ["Spatial", "spatial", ".svg"],
   ["Firi", "firi", ".svg"],
+  ["Kiwen Suwi", "kiwen-suwi", ".svg"],
 ]) {
   const source = path.join(root, "public/pieces", folder);
   artwork[name] = {};

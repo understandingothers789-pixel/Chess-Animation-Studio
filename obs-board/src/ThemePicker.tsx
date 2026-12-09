@@ -2,9 +2,15 @@ import React from "react";
 import { boardFinishes, palettes, type Project, type Style } from "./model";
 import { pieceImage } from "./pieces";
 import { siteReferences } from "./pieceCatalog";
+import { PieceVisual } from "./PieceVisual";
 import type { Edit } from "./Inspector";
 
 type Palette = keyof typeof palettes;
+type Look = {
+  palette: Palette;
+  pieces: Style["pieceSet"];
+  finish: NonNullable<Style["boardFinish"]>;
+};
 const looks = [
   {
     name: "Club Classic",
@@ -37,6 +43,30 @@ const looks = [
   finish: NonNullable<Style["boardFinish"]>;
 }[];
 
+const creatorLooks = [
+  {
+    name: "Pixel Arena",
+    caption: "Mint and berry pixel pieces",
+    palette: "Arcade Violet",
+    pieces: "Pixel Blitz",
+    finish: "Flat",
+  },
+  {
+    name: "Pocket Board",
+    caption: "Minimalist pieces on peach",
+    palette: "Peach Milk",
+    pieces: "Kiwen Suwi",
+    finish: "Flat",
+  },
+  {
+    name: "Neon Tactics",
+    caption: "Icy blue and copper 3D pieces",
+    palette: "Neon Slate",
+    pieces: "Ice & Ember",
+    finish: "Satin",
+  },
+] as const satisfies readonly (Look & { name: string; caption: string })[];
+
 function sample(palette: Palette) {
   const [light, dark] = palettes[palette];
   return {
@@ -57,8 +87,54 @@ export function ThemePicker({
     const [light, dark] = palettes[palette];
     return style.light === light && style.dark === dark;
   };
+  const matches = ({ palette, pieces, finish }: Look) =>
+    isPalette(palette) &&
+    style.pieceSet === pieces &&
+    (style.boardFinish ?? "Flat") === finish;
+  const apply = ({ palette, pieces, finish }: Look) => {
+    const [light, dark] = palettes[palette];
+    edit((draft) =>
+      Object.assign(draft.style, {
+        light,
+        dark,
+        pieceSet: pieces,
+        boardFinish: finish,
+      }),
+    );
+  };
   return (
     <>
+      <section className="theme-options" aria-label="Creator looks">
+        <h3>Creator looks</h3>
+        <div className="creator-look-grid">
+          {creatorLooks.map((look) => (
+            <button
+              key={look.name}
+              type="button"
+              className="creator-look"
+              aria-pressed={matches(look)}
+              onClick={() => apply(look)}
+            >
+              <span
+                className="creator-look-preview"
+                style={sample(look.palette)}
+                aria-hidden="true"
+              >
+                {(["wN", "bQ"] as const).map((piece) => (
+                  <PieceVisual
+                    key={piece}
+                    set={look.pieces}
+                    piece={piece}
+                    source={pieceImage(project, piece, look.pieces)}
+                  />
+                ))}
+              </span>
+              <strong>{look.name}</strong>
+              <small>{look.caption}</small>
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="theme-options" aria-label="Board looks">
         <h3>Board looks</h3>
         <div className="theme-grid">
@@ -66,22 +142,8 @@ export function ThemePicker({
             <button
               key={name}
               className="theme-option"
-              aria-pressed={
-                isPalette(palette) &&
-                style.pieceSet === pieces &&
-                (style.boardFinish ?? "Flat") === finish
-              }
-              onClick={() => {
-                const [light, dark] = palettes[palette];
-                edit((draft) => {
-                  Object.assign(draft.style, {
-                    light,
-                    dark,
-                    pieceSet: pieces,
-                    boardFinish: finish,
-                  });
-                });
-              }}
+              aria-pressed={matches({ palette, pieces, finish })}
+              onClick={() => apply({ palette, pieces, finish })}
             >
               <span
                 className="theme-preview"
@@ -110,22 +172,8 @@ export function ThemePicker({
                 <button
                   type="button"
                   className="theme-option"
-                  aria-pressed={
-                    isPalette(look) &&
-                    style.pieceSet === pieces &&
-                    style.boardFinish === finish
-                  }
-                  onClick={() => {
-                    const [light, dark] = palettes[look];
-                    edit((draft) =>
-                      Object.assign(draft.style, {
-                        light,
-                        dark,
-                        pieceSet: pieces,
-                        boardFinish: finish,
-                      }),
-                    );
-                  }}
+                  aria-pressed={matches({ palette: look, pieces, finish })}
+                  onClick={() => apply({ palette: look, pieces, finish })}
                 >
                   <span
                     className="theme-preview"

@@ -1,4 +1,4 @@
-import type { depthSets } from "./model";
+import { depthSets, fullDepthSets } from "./model";
 import {
   illustratedMesh,
   stauntonMesh,
@@ -13,7 +13,11 @@ const geometry = new Map<string, Surface[]>();
 const frames = new Map<string, ImageData>();
 
 export function isDepthSet(set: string): set is DepthSet {
-  return set === "Studio Ink" || set === "Tactics Rim" || set === "Staunton 3D";
+  return depthSets.some((depth) => depth === set);
+}
+
+export function isFullDepthSet(set: string) {
+  return fullDepthSets.some((depth) => depth === set);
 }
 
 export function depthPose(rotation: number, progress: number, sway = 0) {
@@ -32,7 +36,7 @@ export function depthFrame(
   edge: number,
 ) {
   const pose = (((Math.round(degrees / 3) * 3) % 360) + 360) % 360;
-  const full = set === "Staunton 3D";
+  const full = isFullDepthSet(set);
   const frameKey = [set, key, pose, full ? 0 : edge].join("/");
   const cached = frames.get(frameKey);
   if (cached) {
@@ -41,7 +45,7 @@ export function depthFrame(
     return cached;
   }
   const type = key[1].toLowerCase() as PieceType;
-  const geometryKey = set + type;
+  const geometryKey = (full ? "staunton" : set) + type;
   let model = geometry.get(geometryKey);
   if (!model) {
     model = full
@@ -54,8 +58,12 @@ export function depthFrame(
   const pixels = new ImageData(spriteSize, spriteSize);
   const depth = new Float32Array(spriteSize * spriteSize).fill(-Infinity);
   const bold = set === "Tactics Rim";
-  const color =
-    key[0] === "w"
+  const glazed = set === "Ice & Ember";
+  const color = glazed
+    ? key[0] === "w"
+      ? [155, 223, 252]
+      : [132, 57, 37]
+    : key[0] === "w"
       ? bold
         ? [248, 226, 180]
         : [245, 243, 232]
@@ -72,8 +80,9 @@ export function depthFrame(
       full ? 1 : edge / 75,
       color,
       bold,
+      glazed,
     );
-  if (bold) {
+  if (bold || glazed) {
     // A one-pixel keyline keeps the rim legible on both board colors.
     const rgba = pixels.data;
     for (let i = spriteSize + 1; i < depth.length - spriteSize - 1; i++) {
@@ -104,6 +113,7 @@ function rasterize(
   thickness: number,
   [red, green, blue]: number[],
   bold: boolean,
+  glazed: boolean,
 ) {
   const { positions, normals, indices, bands } = mesh;
   const cy = Math.cos(yaw),
@@ -136,7 +146,17 @@ function rasterize(
       0,
       (0.77 * worldNX + 0.53 * ny - 0.15 * worldNZ) * invLength,
     );
-    light[i / 3] = 0.47 + 0.59 * lambert + (bold ? 0.22 : 0.12) * rim;
+    const gloss = glazed
+      ? 0.35 *
+        Math.pow(
+          Math.max(
+            0,
+            (-0.27 * worldNX + 0.38 * ny + 0.88 * worldNZ) * invLength,
+          ),
+          10,
+        )
+      : 0;
+    light[i / 3] = 0.47 + 0.59 * lambert + (bold ? 0.22 : 0.12) * rim + gloss;
   }
   const vertices = indices?.length ?? positions.length / 3;
   for (let face = 0; face < vertices; face += 3) {

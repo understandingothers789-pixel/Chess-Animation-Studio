@@ -26,6 +26,9 @@ export const palettes = {
   Midnight: ["#bccadb", "#344058"],
   "Broadcast Lavender": ["#b6adcb", "#8878a8"],
   "Archive Walnut": ["#b79577", "#694939"],
+  "Arcade Violet": ["#c8bbec", "#645494"],
+  "Peach Milk": ["#f9ead8", "#d88f8d"],
+  "Neon Slate": ["#b6cddc", "#405b72"],
 } as const;
 export const markColors = {
   Gold: "#ffd77c",
@@ -146,7 +149,12 @@ const motionSchema = z.object({
   accentColor: color.optional(),
   accentSpread: z.number().min(0.5).max(2).optional(),
 });
-export const depthSets = ["Studio Ink", "Tactics Rim", "Staunton 3D"] as const;
+export const fullDepthSets = ["Staunton 3D", "Ice & Ember"] as const;
+export const depthSets = [
+  "Studio Ink",
+  "Tactics Rim",
+  ...fullDepthSets,
+] as const;
 export const defaultEdge = 12;
 export const pieceSets = [
   "Neo",
@@ -157,6 +165,8 @@ export const pieceSets = [
   "RhosGFX",
   "Spatial",
   "Firi",
+  "Kiwen Suwi",
+  "Pixel Blitz",
   ...depthSets,
   "Custom",
 ] as const;

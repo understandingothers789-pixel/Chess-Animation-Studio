@@ -23,5 +23,10 @@ https://github.com/pychess/pychess-variants/tree/2d9d7a12b5628ac240f9a61b7a3325c
 CC BY 4.0 International. Original SVG contents are retained under renamed files.
 See docs/licenses/FIRI-CC-BY-4.0.txt and https://github.com/jfaure/Firi-pieceset
 
+Kiwen Suwi by neverRare, CC BY 4.0 International. The twelve SVGs come from
+the pinned Lichess tree above and are redistributed unchanged.
+https://github.com/neverRare/kiwen-suwi/tree/7e8f3e473f43474baeebed01e76f054cb06c0100
+See docs/licenses/FIRI-CC-BY-4.0.txt for the full CC BY 4.0 license text.
+
 Upstream artwork credits and licenses:
 https://github.com/lichess-org/lila/blob/63b61af64fcb1e58e0f35c0c742b242ed22d58f3/COPYING.md

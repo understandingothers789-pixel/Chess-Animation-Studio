@@ -1231,3 +1231,39 @@ dialog > * + * {
   object-fit: contain;
   margin: auto;
 }
+
+.creator-look-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 7px;
+}
+.creator-look {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px;
+  text-align: left;
+}
+.creator-look small {
+  font-size: 0.72rem;
+}
+.creator-look-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-items: center;
+  align-items: center;
+  padding: 3px;
+  min-height: 48px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--sample-light) 50%,
+    var(--sample-dark) 50%
+  );
+}
+.creator-look-preview .piece-visual {
+  width: min(100%, 43px);
+  aspect-ratio: 1;
+  object-fit: contain;
+}

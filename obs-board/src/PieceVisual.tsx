@@ -1,5 +1,10 @@
 import React, { memo, useLayoutEffect, useRef, useState } from "react";
-import { depthFrame, isDepthSet, spriteSize } from "./depthPieces";
+import {
+  depthFrame,
+  isDepthSet,
+  isFullDepthSet,
+  spriteSize,
+} from "./depthPieces";
 import { defaultEdge } from "./model";
 
 let depthAvailable: boolean | undefined;
@@ -51,7 +56,7 @@ export const PieceVisual = memo(function PieceVisual({
       ref={canvas}
       width={spriteSize}
       height={spriteSize}
-      data-depth={set === "Staunton 3D" ? "3d" : "2.5d"}
+      data-depth={isFullDepthSet(set) ? "3d" : "2.5d"}
       data-pose={pose}
       aria-hidden="true"
     />

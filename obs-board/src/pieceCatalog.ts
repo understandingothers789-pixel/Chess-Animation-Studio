@@ -1,5 +1,5 @@
 import type { PieceSet } from "./pieces";
-import { isDepthSet } from "./depthPieces";
+import { isDepthSet, isFullDepthSet } from "./depthPieces";
 import type { palettes, Style } from "./model";
 
 const lichess =
@@ -51,6 +51,16 @@ export const artworkCredit: Record<PieceSet, ArtworkCredit> = {
     source:
       "https://github.com/pychess/pychess-variants/tree/2d9d7a12b5628ac240f9a61b7a3325cf08447355/static/images/pieces/firi",
   },
+  "Kiwen Suwi": {
+    site: "Lichess",
+    credit: "neverRare · CC BY 4.0",
+    source:
+      "https://github.com/neverRare/kiwen-suwi/tree/7e8f3e473f43474baeebed01e76f054cb06c0100",
+  },
+  "Pixel Blitz": {
+    site: "OBS Chess Board",
+    credit: "Original OBS Chess Board pixel artwork.",
+  },
   "Studio Ink": {
     site: "OBS Chess Board",
     credit: "Original OBS Chess Board illustrated mesh.",
@@ -63,6 +73,10 @@ export const artworkCredit: Record<PieceSet, ArtworkCredit> = {
     site: "OBS Chess Board",
     credit: "Original OBS Chess Board sculpted Staunton meshes.",
   },
+  "Ice & Ember": {
+    site: "OBS Chess Board",
+    credit: "Original glazes on the OBS Chess Board Staunton meshes.",
+  },
   Custom: {
     site: "Local import",
     credit: "Artwork supplied with this project.",
@@ -70,7 +84,7 @@ export const artworkCredit: Record<PieceSet, ArtworkCredit> = {
 };
 
 export const pieceDimension = (set: PieceSet) =>
-  set === "Staunton 3D" ? "3D" : isDepthSet(set) ? "2.5D" : "2D";
+  isFullDepthSet(set) ? "3D" : isDepthSet(set) ? "2.5D" : "2D";
 
 const chess24 =
   "https://github.com/orklann/chess24/tree/e16ff38bfa26042d3e7c5733e973434c35b4a59e";

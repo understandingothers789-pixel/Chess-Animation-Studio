@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Board } from "./Board";
 import { artworkCredit, pieceDimension } from "./pieceCatalog";
-import { isDepthSet } from "./depthPieces";
+import { isDepthSet, isFullDepthSet } from "./depthPieces";
 import { PieceVisual, supportsPieceDepth } from "./PieceVisual";
 import {
   pieceImage,
@@ -176,7 +176,7 @@ export function PieceArtPicker({
   const source = sites.includes(filter) ? filter : "";
   const depthInUse = isDepthSet(style.pieceSet) || isDepthSet(black);
   const usesEdge = [style.pieceSet, black].some(
-    (set) => isDepthSet(set) && set !== "Staunton 3D",
+    (set) => isDepthSet(set) && !isFullDepthSet(set),
   );
   return (
     <>

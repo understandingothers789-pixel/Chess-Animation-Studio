@@ -1,6 +1,6 @@
 const storageKey = "obs-board-capture-token";
 export const heartbeatMs = 1000;
-export const connectionTimeoutMs = 5500;
+export const missedHeartbeatLimit = 6;
 export function rememberedCapture() {
   try {
     return sessionStorage.getItem(storageKey);

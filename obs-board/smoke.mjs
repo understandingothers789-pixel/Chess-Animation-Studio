@@ -125,6 +125,8 @@ try {
     page.getByRole("heading", { name: "The knight fork", exact: true }),
   ).toBeVisible();
   await expect(board).toHaveAttribute("data-fen", boardFen);
+  await expect(board.locator('[data-square][tabindex="0"]')).toHaveCount(1);
+
   await expect(board.locator('[data-piece="h5"]')).toHaveAttribute(
     "data-piece-set",
     "Neo",
@@ -870,7 +872,15 @@ try {
   await offsetOptions
     .getByRole("button", { name: "Pick square on board", exact: true })
     .click();
-  await tile("e5").click();
+  await expect(tile("e7")).toBeFocused();
+  const directionUpTheBoard =
+    (await board.locator(".rank").first().innerText()) === "1"
+      ? "ArrowUp"
+      : "ArrowDown";
+  await page.keyboard.press(directionUpTheBoard);
+  await page.keyboard.press(directionUpTheBoard);
+  await expect(tile("e5")).toBeFocused();
+  await page.keyboard.press("Enter");
   const placed = captureBoard.locator('[data-overlay-square="e5"]');
   await expect(placed).toBeVisible();
   const leftBefore = await placed.evaluate((el) => parseFloat(el.style.left));
@@ -962,10 +972,151 @@ try {
   await button("Move panel right").click();
   assert((await sidebar.boundingBox()).x > (await board.boundingBox()).x);
 
+  // A denied OS clipboard opens a safe read-only view rather than the import dialog.
+  const beforeCopy = await board.getAttribute("data-fen");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () =>
+          Promise.reject(Error("Clipboard unavailable in this test")),
+      },
+    });
+  });
+  await button("Copy FEN").click();
+  const copyDialog = page.getByRole("dialog", { name: "Copy position FEN" });
+  const copyField = copyDialog.getByLabel("Position FEN");
+  await expect(copyField).toHaveValue(beforeCopy);
+  await expect(copyField).toHaveAttribute("readonly", "");
+  await expect
+    .poll(() =>
+      copyField.evaluate((field) => field.selectionEnd - field.selectionStart),
+    )
+    .toBe(beforeCopy.length);
+  await copyDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(board).toHaveAttribute("data-fen", beforeCopy);
+
+  // Step a game with a sizable image and measure the data sent to IndexedDB.
+  await position('[Event "Draft payload check"]\n\n1. e4 e5 2. Nf3 *');
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  const largePng = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 512;
+    const ctx = canvas.getContext("2d");
+    const pixels = ctx.createImageData(512, 512);
+    let value = 42;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
+      pixels.data[i] = value & 255;
+      pixels.data[i + 1] = (value >>> 8) & 255;
+      pixels.data[i + 2] = (value >>> 16) & 255;
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("Add overlay image").setInputFiles({
+    name: "draft-payload.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(largePng, "base64"),
+  });
+  await expect(
+    page.locator(".layer-list").getByText(/draft-payload.png/),
+  ).toBeVisible();
+  await button("Stop").click();
+  await expect(page.locator("[data-draft-state]")).toHaveAttribute(
+    "data-draft-state",
+    "saved",
+  );
+  await page.evaluate(() => {
+    window.reviewWrites = [];
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      window.reviewWrites.push({
+        key,
+        bytes: new TextEncoder().encode(JSON.stringify(value)).length,
+      });
+      return put.call(this, value, key);
+    };
+  });
+  await button("Next position").click();
+  await expect
+    .poll(() => page.evaluate(() => window.reviewWrites.length))
+    .toBeGreaterThan(0);
+  const payload = await page.evaluate(() => window.reviewWrites);
+  assert.equal(payload.length, 1);
+  assert.equal(payload[0].key, "navigation");
+  assert(payload[0].bytes < 300);
+  console.log(
+    `Draft navigation payload with image loaded: ${payload[0].bytes} bytes.`,
+  );
+  await expect(page.locator("[data-draft-state]")).toHaveAttribute(
+    "data-draft-state",
+    "saved",
+  );
+  const currentUrl = page.url();
+  await page.goto("about:blank");
+  await expect(captureStage).toHaveAttribute(
+    "data-connection-state",
+    "disconnected",
+    { timeout: 12000 },
+  );
+  await expect(captureBoard).toHaveCount(0);
+  await expect(reopened.getByRole("status")).toContainText(
+    "Capture disconnected",
+  );
+  await page.goto(currentUrl);
+  await expect(
+    page.getByRole("heading", { name: "Draft payload check" }),
+  ).toBeVisible();
+  await expect(captureStage).toHaveAttribute(
+    "data-connection-state",
+    "connected",
+  );
+  await expect(captureBoard).toHaveAttribute("data-fen", /4p3\/4P3/);
+
+  // Recovery accepts the previous release's single-record draft.
+  const oldDraft = JSON.parse(await readFile(memeSave, "utf8"));
+  oldDraft.title = "Recovered legacy draft";
+  await page.evaluate(async (project) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("obs-chess-board");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("workspace", "readwrite");
+      const store = transaction.objectStore("workspace");
+      store.clear();
+      store.put({ project, dirty: true }, "draft");
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+  }, oldDraft);
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Recovered legacy draft" }),
+  ).toBeVisible();
+  await expect(captureStage).toHaveAttribute(
+    "data-connection-state",
+    "connected",
+  );
+  await page.getByLabel("Project title").fill("Migrated draft");
+  await expect(page.locator("[data-draft-state]")).toHaveAttribute(
+    "data-draft-state",
+    "saved",
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Migrated draft" }),
+  ).toBeVisible();
+
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft and capture recovery, responsive layouts.",
+    "PASS: standalone file offline, legal moves, castling, en passant, promotion and variations, animated GIF seek, mark Undo/Redo, project and PGN export, popup playback and reattach, bundled reactions and deterministic follow-ups, PGN wheel and rail navigation, Neo and mixed sets, square replacement and spillover, nested PGN, trimmed and long GIFs, range and cues, draft migration and compact saves, stale capture recovery, keyboard board navigation, responsive layouts.",
   );
 } finally {
   await desktop?.close();

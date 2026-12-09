@@ -904,3 +904,9 @@ dialog > * + * {
     max-height: 82px;
   }
 }
+.capture-message {
+  max-width: 30em;
+  padding: 16px 20px;
+  color: #e8ebdf;
+  text-align: center;
+}

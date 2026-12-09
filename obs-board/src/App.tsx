@@ -10,7 +10,7 @@ import { Chess, DEFAULT_POSITION } from "chess.js";
 import { Board, type Frame } from "./Board";
 import {
   heartbeatMs,
-  connectionTimeoutMs,
+  missedHeartbeatLimit,
   rememberCapture,
   rememberedCapture,
 } from "./captureSession";
@@ -60,7 +60,7 @@ type CaptureWindow = {
   session: string;
   ready: boolean;
   lastProject?: Project;
-  lastSeen: number;
+  missedHeartbeats: number;
 };
 
 function example() {
@@ -155,24 +155,34 @@ function useDisplay(
 
 function Capture({ session }: { session: string }) {
   const [display, setDisplay] = useState<Display | null>(null);
+  const [connection, setConnection] = useState<
+    "waiting" | "connected" | "disconnected"
+  >("waiting");
   const project = display?.project;
   const clips = useMemo(
     () => (project ? timeline(pathTo(project)) : []),
     [project?.nodes, project?.line],
   );
-  const { frame, at, playing } = useDisplay(display, clips);
+  const { frame, at, playing } = useDisplay(
+    connection === "connected" ? display : null,
+    clips,
+  );
   useEffect(() => {
+    let missed = 0;
     document.title = "OBS Chess Board — Capture";
     document.body.classList.add("capture");
     const receiver = (event: MessageEvent) => {
-      if (
-        event.source !== window.opener ||
-        event.data?.type !== "obs-board-state" ||
-        event.data?.session !== session
-      )
+      if (event.source !== window.opener || event.data?.session !== session)
         return;
+      if (event.data.type === "obs-board-alive") {
+        missed = 0;
+        return;
+      }
+      if (event.data.type !== "obs-board-state") return;
       const update = event.data.update as CaptureUpdate | undefined;
       if (!update) return;
+      missed = 0;
+      setConnection("connected");
       const { project, ...state } = update;
       setDisplay((previous) => {
         if ("snapshot" in project)
@@ -184,24 +194,38 @@ function Capture({ session }: { session: string }) {
         return { ...state, project: next };
       });
     };
-    window.addEventListener("message", receiver);
-    window.opener?.postMessage({ type: "obs-board-ready", session }, "*");
-    const heartbeat = window.setInterval(
-      () =>
-        window.opener?.postMessage(
+    const checkConnection = () => {
+      if (!window.opener || window.opener.closed) {
+        setConnection("disconnected");
+        return;
+      }
+      if (++missed >= missedHeartbeatLimit) {
+        setConnection("disconnected");
+        window.opener.postMessage({ type: "obs-board-ready", session }, "*");
+      } else
+        window.opener.postMessage(
           { type: "obs-board-heartbeat", session },
           "*",
-        ),
-      heartbeatMs,
-    );
+        );
+    };
+    window.addEventListener("message", receiver);
+    if (window.opener && !window.opener.closed)
+      window.opener.postMessage({ type: "obs-board-ready", session }, "*");
+    else setConnection("disconnected");
+    const heartbeat = window.setInterval(checkConnection, heartbeatMs);
     return () => {
       window.clearInterval(heartbeat);
       window.removeEventListener("message", receiver);
     };
   }, [session]);
   return (
-    <main className="capture-stage" data-playing={playing} data-time-ms={at}>
-      {display ? (
+    <main
+      className="capture-stage"
+      data-playing={playing}
+      data-time-ms={at}
+      data-connection-state={connection}
+    >
+      {display && connection === "connected" ? (
         <Board
           project={display.project}
           frame={frame}
@@ -216,7 +240,11 @@ function Capture({ session }: { session: string }) {
           }
         />
       ) : (
-        <p role="status">Waiting for the board editor…</p>
+        <p role="status" className="capture-message">
+          {connection === "disconnected"
+            ? "Capture disconnected. Reopen it from the board editor."
+            : "Waiting for the board editor…"}
+        </p>
       )}
     </main>
   );
@@ -226,14 +254,19 @@ function Dialog({
   title,
   children,
   close,
+  onOpen,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  onOpen?: (dialog: HTMLDialogElement) => void;
 }) {
   const host = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    host.current?.showModal();
+    const dialog = host.current;
+    if (!dialog) return;
+    dialog.showModal();
+    onOpen?.(dialog);
   }, []);
   return (
     <dialog
@@ -265,6 +298,15 @@ function download(filename: string, content: string, type: string) {
 export function App() {
   const session = new URLSearchParams(location.hash.slice(1)).get("capture");
   return session ? <Capture session={session} /> : <Editor />;
+}
+
+// Editor actions stay stable for memoized panels, while events use current state.
+function useStableAction<Args extends unknown[], Result>(
+  action: (...args: Args) => Result,
+) {
+  const latest = useRef(action);
+  latest.current = action;
+  return useCallback((...args: Args) => latest.current(...args), []);
 }
 
 function Editor() {
@@ -328,9 +370,10 @@ function Editor() {
   );
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<
-    "import" | "position" | "appearance" | null
+    "import" | "position" | "appearance" | "copy-fen" | null
   >(null);
   const [sourceText, setSourceText] = useState("");
+  const [fenToCopy, setFenToCopy] = useState("");
   const [picker, setPicker] = useState<MoveInput | null>(null);
   const [boardOnly, setBoardOnly] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -377,9 +420,15 @@ function Editor() {
   const { frame, at, playing } = useDisplay(display, clips);
   const clip = clips.find((value) => value.node.id === node.id);
   const moveGame = useMemo(() => new Chess(node.fen), [node.fen]);
-  const legal = selected
-    ? moveGame.moves({ square: selected, verbose: true }).map((move) => move.to)
-    : [];
+  const legal = useMemo(
+    () =>
+      selected
+        ? moveGame
+            .moves({ square: selected, verbose: true })
+            .map((move) => move.to)
+        : [],
+    [moveGame, selected],
+  );
 
   const send = () => {
     const target = capture.current;
@@ -422,7 +471,7 @@ function Editor() {
           window: event.source as Window,
           session,
           ready: false,
-          lastSeen: Date.now(),
+          missedHeartbeats: 0,
         };
         capture.current = target;
       }
@@ -433,7 +482,9 @@ function Editor() {
       )
         return;
       if (type === "obs-board-ready" || type === "obs-board-heartbeat") {
-        target.lastSeen = Date.now();
+        target.missedHeartbeats = 0;
+        if (!restoring.current)
+          target.window.postMessage({ type: "obs-board-alive", session }, "*");
         if (type === "obs-board-ready" || !target.ready) {
           target.ready = true;
           delete target.lastProject;
@@ -457,7 +508,7 @@ function Editor() {
         rememberCapture(null);
         setConnected(false);
         setReconnecting(false);
-      } else if (Date.now() - target.lastSeen > connectionTimeoutMs) {
+      } else if (++target.missedHeartbeats >= missedHeartbeatLimit) {
         target.ready = false;
         setConnected(false);
         setReconnecting(true);
@@ -496,7 +547,7 @@ function Editor() {
       window: opened,
       session: token,
       ready: false,
-      lastSeen: Date.now(),
+      missedHeartbeats: 0,
     };
     setReconnecting(true);
     setStatus(
@@ -865,12 +916,13 @@ function Editor() {
         else setSelected(null);
         return;
       }
+      const target = event.target instanceof HTMLElement ? event.target : null;
       if (
+        event.defaultPrevented ||
         dialog ||
         picker ||
-        (event.target as HTMLElement).closest(
-          "input,textarea,select,[contenteditable]",
-        )
+        anchorOverlay ||
+        target?.closest("input,textarea,select,[contenteditable]")
       )
         return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -879,10 +931,7 @@ function Editor() {
       } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
         step(event.key === "ArrowLeft" ? -1 : 1);
-      } else if (
-        event.key === " " &&
-        !(event.target as HTMLElement).closest("button")
-      ) {
+      } else if (event.key === " " && !target?.closest("button")) {
         event.preventDefault();
         toggle();
       }
@@ -902,6 +951,60 @@ function Editor() {
     );
   const fileName =
     project.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "Chess Board";
+  const updateProject = useStableAction(edit);
+  const updateMove = useStableAction(editNode);
+  const previewMove = useStableAction(seekMove);
+  const boardAction = useStableAction(onBoard);
+  const pickOverlaySquare = useStableAction((id: string) => {
+    setAnchorOverlay(id);
+    setInspectedOverlay(id);
+    setTransport(null);
+  });
+  const copyMarks = useStableAction(() => {
+    clipboard.current = structuredClone(node.marks);
+    setStatus("Copied marks from this step.");
+  });
+  const pasteMarks = useStableAction(() => {
+    if (!clipboard.current.length)
+      return setStatus("Copy marks from a step first.");
+    editNode((step) =>
+      step.marks.push(
+        ...clipboard.current.slice(0, 100 - step.marks.length).map((mark) => ({
+          ...mark,
+          id: newId(),
+          phase: step.move ? mark.phase : "Position",
+        })),
+      ),
+    );
+  });
+  const chooseRange = useStableAction((range: NonNullable<Project["range"]>) =>
+    edit((draft) => {
+      draft.range = range;
+    }),
+  );
+  const replayRange = useStableAction(
+    (range: NonNullable<ReturnType<typeof recordingRange>>) =>
+      play(undefined, range),
+  );
+  const saveCue = useStableAction((cue: string) =>
+    editNode((step) => {
+      step.cue = cue;
+    }),
+  );
+  const exportCues = useStableAction((content: string) =>
+    download(fileName + "-OBS-cues.txt", content, "text/plain"),
+  );
+  const anchorMode = node.overlays.find(
+    (overlay) => overlay.id === anchorOverlay,
+  )?.square;
+  const pickAnchor =
+    anchorMode === "start"
+      ? node.move?.from
+      : anchorMode === "end"
+        ? node.move?.to
+        : anchorMode === "board"
+          ? undefined
+          : anchorMode;
   const frameNode = frame.clip
     ? project.nodes.find((item) => item.id === frame.clip?.id)
     : node;
@@ -917,12 +1020,12 @@ function Editor() {
       await navigator.clipboard.writeText(fen);
       setStatus("Copied the visible position as FEN.");
     } catch {
-      setSourceText(fen);
-      setDialog("import");
-      setStatus("Select and copy the visible FEN from the text box.");
+      setFenToCopy(fen);
+      setDialog("copy-fen");
     }
   };
-  const wheelStep = line.length > 1 && !dialog && !picker ? step : undefined;
+  const wheelStep =
+    line.length > 1 && !dialog && !picker && !anchorOverlay ? step : undefined;
   captureStep.current = wheelStep;
   const displayIndex =
     transport && visibleNode ? line.indexOf(visibleNode) : index;
@@ -1054,10 +1157,11 @@ function Editor() {
               frame={frame}
               interactive={!playing || !!anchorOverlay}
               pickSquare={!!anchorOverlay}
+              pickAnchor={pickAnchor}
               showBounds={tab === "layer" && !playing}
               selected={selected}
               legal={legal}
-              onBoard={onBoard}
+              onBoard={boardAction}
               onWheelStep={wheelStep}
             />
           </div>
@@ -1285,24 +1389,10 @@ function Editor() {
                     clips={clips}
                     project={project}
                     selected={node}
-                    setRange={(range) =>
-                      edit((draft) => {
-                        draft.range = range;
-                      })
-                    }
-                    playRange={(range) => play(undefined, range)}
-                    setCue={(cue) =>
-                      editNode((step) => {
-                        step.cue = cue;
-                      })
-                    }
-                    exportCues={(content) =>
-                      download(
-                        fileName + "-OBS-cues.txt",
-                        content,
-                        "text/plain",
-                      )
-                    }
+                    setRange={chooseRange}
+                    playRange={replayRange}
+                    setCue={saveCue}
+                    exportCues={exportCues}
                   />
                 )}
                 <div className="variation-list">
@@ -1393,41 +1483,37 @@ function Editor() {
             <Inspector
               project={project}
               node={node}
-              edit={edit}
-              editNode={editNode}
-              seek={seekMove}
+              edit={updateProject}
+              editNode={updateMove}
+              seek={previewMove}
               tool={tool}
               setTool={setTool}
               report={setError}
               inspectedOverlay={inspectedOverlay}
-              pickSquare={(id) => {
-                setAnchorOverlay(id);
-                setInspectedOverlay(id);
-                setTransport(null);
-              }}
-              copyMarks={() => {
-                clipboard.current = structuredClone(node.marks);
-                setStatus("Copied marks from this step.");
-              }}
-              pasteMarks={() => {
-                if (!clipboard.current.length)
-                  return setStatus("Copy marks from a step first.");
-                editNode((step) =>
-                  step.marks.push(
-                    ...clipboard.current
-                      .slice(0, 100 - step.marks.length)
-                      .map((mark) => ({
-                        ...mark,
-                        id: newId(),
-                        phase: step.move ? mark.phase : "Position",
-                      })),
-                  ),
-                );
-              }}
+              pickSquare={pickOverlaySquare}
+              copyMarks={copyMarks}
+              pasteMarks={pasteMarks}
             />
           )}
         </aside>
       </main>
+      {dialog === "copy-fen" && (
+        <Dialog
+          title="Copy position FEN"
+          close={() => setDialog(null)}
+          onOpen={(dialog) => {
+            const field = dialog.querySelector("textarea");
+            field?.focus();
+            field?.select();
+          }}
+        >
+          <p>Copy the selected text with Ctrl+C or ⌘C.</p>
+          <label>
+            Position FEN
+            <textarea value={fenToCopy} readOnly rows={3} />
+          </label>
+        </Dialog>
+      )}
       {dialog === "import" && (
         <Dialog title="Paste FEN or PGN" close={() => setDialog(null)}>
           <label>

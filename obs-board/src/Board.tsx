@@ -1,4 +1,5 @@
 import React, {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -114,21 +115,25 @@ function ease(p: number, name: Node["motion"]["easing"]) {
   return p;
 }
 
+const emptySquares: Square[] = [];
+
 export function Board({
   project,
   frame,
   interactive,
   selected,
-  legal = [],
+  legal = emptySquares,
   onBoard,
   onWheelStep,
   pickSquare,
+  pickAnchor,
   showBounds,
 }: {
   project: Project;
   frame: Frame;
   interactive?: boolean;
   pickSquare?: boolean;
+  pickAnchor?: Square;
   showBounds?: boolean;
   selected?: Square | null;
   legal?: Square[];
@@ -259,6 +264,16 @@ export function Board({
     motion.follow !== "None" &&
     followAt >= 0 &&
     followAt < 1;
+  const castleSide =
+    travelling &&
+    moving &&
+    moving.from[0] === "e" &&
+    Math.abs(moving.from.charCodeAt(0) - moving.to.charCodeAt(0)) === 2 &&
+    board.some((piece) => piece.square === moving.from && piece.type === "k")
+      ? moving.to[0] === "g"
+        ? "h"
+        : "a"
+      : undefined;
   const camera =
     travelling && motion?.preset === "Zoom"
       ? 1 + arc * motion.strength * 0.12
@@ -371,42 +386,16 @@ export function Board({
       }}
     >
       <div className="board-stage" style={{ transform: `scale(${camera})` }}>
-        <div className="board-grid">
-          {Array.from({ length: 64 }, (_, i) => {
-            const file = i % 8,
-              rank = Math.floor(i / 8),
-              square = pointSquare(file, rank, black);
-            const className = [
-              "tile",
-              (file + rank) % 2 ? "dark" : "light",
-              selected === square ? "selected" : "",
-              legal.includes(square) ? "legal" : "",
-            ].join(" ");
-            const coordinates = project.style.coordinates && (
-              <>
-                {file === 0 && <span className="rank">{square[1]}</span>}
-                {rank === 7 && <span className="file">{square[0]}</span>}
-              </>
-            );
-            return interactive ? (
-              <button
-                key={square}
-                className={className}
-                data-square={square}
-                aria-label={`Square ${square}`}
-                onClick={(event) => {
-                  if (event.detail === 0) onBoard?.(square, square, "move");
-                }}
-              >
-                {coordinates}
-              </button>
-            ) : (
-              <div key={square} className={className}>
-                {coordinates}
-              </div>
-            );
-          })}
-        </div>
+        <BoardGrid
+          black={black}
+          coordinates={project.style.coordinates}
+          interactive={interactive}
+          selected={selected}
+          legal={legal}
+          pickSquare={pickSquare}
+          pickAnchor={pickAnchor}
+          onBoard={onBoard}
+        />
         <Marks marks={marks} black={black} kind="fill" />
         {board.map((piece) => {
           const [x, y] = positionOf(piece.square);
@@ -418,14 +407,8 @@ export function Board({
           if (travelling && moving && motion) {
             const castling =
               piece.type === "r" &&
-              piece.square[1] === moving.from[1] &&
-              moving.from[0] === "e" &&
-              Math.abs(moving.from.charCodeAt(0) - moving.to.charCodeAt(0)) ===
-                2 &&
-              (moving.to[0] === "g"
-                ? piece.square[0] === "h"
-                : piece.square[0] === "a") &&
-              new Chess(parent!.fen).get(moving.from)?.type === "k";
+              piece.square[0] === castleSide &&
+              piece.square[1] === moving.from[1];
             if (piece.square === moving.from || castling) {
               const destination = castling
                 ? (((moving.to[0] === "g" ? "f" : "d") +
@@ -597,6 +580,117 @@ export function Board({
     </div>
   );
 }
+
+const BoardGrid = memo(function BoardGrid({
+  black,
+  coordinates,
+  interactive,
+  selected,
+  legal,
+  pickSquare,
+  pickAnchor,
+  onBoard,
+}: {
+  black: boolean;
+  coordinates: boolean;
+  interactive?: boolean;
+  selected?: Square | null;
+  legal: Square[];
+  pickSquare?: boolean;
+  pickAnchor?: Square;
+  onBoard?: (from: Square, to: Square, mode: "move" | "mark") => void;
+}) {
+  const grid = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState<Square>("e4");
+  useEffect(() => {
+    if (!pickSquare || !interactive) return;
+    const target = pickAnchor ?? "e4";
+    grid.current
+      ?.querySelector<HTMLButtonElement>(`[data-square="${target}"]`)
+      ?.focus({ preventScroll: true });
+  }, [pickSquare, pickAnchor, interactive]);
+
+  function navigate(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    file: number,
+    rank: number,
+  ) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey)
+      return;
+    const key = event.key;
+    if (
+      key !== "ArrowLeft" &&
+      key !== "ArrowRight" &&
+      key !== "ArrowUp" &&
+      key !== "ArrowDown"
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const nextFile = Math.min(
+      7,
+      Math.max(
+        0,
+        file + (key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0),
+      ),
+    );
+    const nextRank = Math.min(
+      7,
+      Math.max(
+        0,
+        rank + (key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0),
+      ),
+    );
+    grid.current
+      ?.querySelector<HTMLButtonElement>(
+        `[data-square="${pointSquare(nextFile, nextRank, black)}"]`,
+      )
+      ?.focus({ preventScroll: true });
+  }
+
+  return (
+    <div className="board-grid" ref={grid}>
+      {Array.from({ length: 64 }, (_, i) => {
+        const file = i % 8,
+          rank = Math.floor(i / 8);
+        const square = pointSquare(file, rank, black);
+        const className = [
+          "tile",
+          (file + rank) % 2 ? "dark" : "light",
+          selected === square ? "selected" : "",
+          legal.includes(square) ? "legal" : "",
+        ].join(" ");
+        const labels = coordinates && (
+          <>
+            {file === 0 && <span className="rank">{square[1]}</span>}
+            {rank === 7 && <span className="file">{square[0]}</span>}
+          </>
+        );
+        return interactive ? (
+          <button
+            key={square}
+            type="button"
+            className={className}
+            data-square={square}
+            aria-label={`Square ${square}`}
+            tabIndex={square === focused ? 0 : -1}
+            onFocus={() => setFocused(square)}
+            onKeyDown={(event) => navigate(event, file, rank)}
+            onClick={(event) => {
+              if (event.detail === 0) onBoard?.(square, square, "move");
+            }}
+          >
+            {labels}
+          </button>
+        ) : (
+          <div key={square} className={className}>
+            {labels}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
 
 function Marks({
   marks,

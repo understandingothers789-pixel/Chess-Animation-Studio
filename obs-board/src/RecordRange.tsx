@@ -1,11 +1,11 @@
-import React, { useMemo } from "react";
+import React, { memo, useMemo, useState } from "react";
 import { type Node, type Project } from "./model";
 import { recordingCues, recordingRange, type Clip } from "./playback";
 import { seconds } from "./Inspector";
 
 type Range = NonNullable<ReturnType<typeof recordingRange>>;
 
-export function RecordRange({
+export const RecordRange = memo(function RecordRange({
   clips,
   project,
   selected,
@@ -26,9 +26,10 @@ export function RecordRange({
     () => recordingRange(clips, project.range),
     [clips, project.range],
   );
+  const [showCues, setShowCues] = useState(false);
   const cues = useMemo(
-    () => recordingCues(range?.clips ?? [], project.assets),
-    [range, project.assets],
+    () => (showCues ? recordingCues(range?.clips ?? [], project.assets) : []),
+    [showCues, range, project.assets],
   );
   if (!range) return null;
   const choices = clips.map(({ node }, i) => (
@@ -84,7 +85,7 @@ export function RecordRange({
           />
         </label>
       )}
-      <details>
+      <details onToggle={(event) => setShowCues(event.currentTarget.open)}>
         <summary>Cue sheet</summary>
         <ol className="record-cues">
           {cues.map((cue, index) => (
@@ -113,4 +114,4 @@ export function RecordRange({
       </details>
     </section>
   );
-}
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { memo, useEffect, useState } from "react";
 import { defaultMemeDuration, memeDuration } from "./gifTiming";
 import { canSeekGif } from "./gifFrames";
 import { ReactionPicker, type Reaction } from "./ReactionPicker";
@@ -32,7 +32,7 @@ export type Edit = (change: (draft: Project) => void) => void;
 export type EditNode = (change: (node: Node, draft: Project) => void) => void;
 export const seconds = (ms: number) => (ms / 1000).toFixed(2) + " s";
 
-export function Inspector({
+export const Inspector = memo(function Inspector({
   project,
   node,
   edit,
@@ -809,4 +809,4 @@ export function Inspector({
       )}
     </div>
   );
-}
+});

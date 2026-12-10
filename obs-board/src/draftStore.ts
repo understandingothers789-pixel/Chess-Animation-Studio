@@ -7,11 +7,15 @@ type Navigation = {
   line: string;
   dirty: boolean;
   revision: string;
+  contentRevision?: string;
 };
+export type DraftWriteState = "saving" | "saved" | "unavailable" | "conflict";
+
+class DraftConflict extends Error {}
 
 let database: Promise<IDBDatabase> | undefined;
 let pending: Draft | undefined;
-let committed: { project: Project; revision: string } | undefined;
+let committed: { project: Project; contentRevision: string } | undefined;
 let saving = false;
 
 function connect() {
@@ -40,7 +44,7 @@ function connect() {
 export async function restoreDraft(): Promise<Draft | undefined> {
   const db = await connect();
   const result = await new Promise<
-    { draft: Draft; revision?: string } | undefined
+    { draft: Draft; contentRevision?: string } | undefined
   >((resolve, reject) => {
     const transaction = db.transaction("workspace");
     const store = transaction.objectStore("workspace");
@@ -71,7 +75,7 @@ export async function restoreDraft(): Promise<Draft | undefined> {
         };
         resolve({
           draft: { project, dirty: meta.dirty },
-          revision: meta.revision,
+          contentRevision: meta.contentRevision ?? meta.revision,
         });
       };
     };
@@ -81,46 +85,65 @@ export async function restoreDraft(): Promise<Draft | undefined> {
     project: validateProject(result.draft.project),
     dirty: result.draft.dirty === true,
   };
-  if (result.revision)
-    committed = { project: draft.project, revision: result.revision };
+  if (result.contentRevision)
+    committed = {
+      project: draft.project,
+      contentRevision: result.contentRevision,
+    };
   return draft;
 }
 
 function writeDraft(db: IDBDatabase, snapshot: Draft) {
   const { assets, selected, line, ...content } = snapshot.project;
   const revision = crypto.randomUUID();
-  const navigation = {
-    selected,
-    line,
-    dirty: snapshot.dirty,
-    revision,
-  } satisfies Navigation;
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction("workspace", "readwrite");
     const store = transaction.objectStore("workspace");
     const earlier = store.get("navigation");
+    let contentRevision: string = revision;
+    let conflict = false;
     transaction.oncomplete = () => {
-      committed = { project: snapshot.project, revision };
+      committed = { project: snapshot.project, contentRevision };
       resolve();
     };
-    transaction.onabort = () => reject(transaction.error);
+    transaction.onabort = () =>
+      reject(conflict ? new DraftConflict() : transaction.error);
     earlier.onsuccess = () => {
-      // Another tab may have committed its own project after this one last wrote.
-      const previous =
-        (earlier.result as Navigation | undefined)?.revision ===
-        committed?.revision
-          ? committed?.project
-          : undefined;
-      if (!previous || previous.assets !== assets) store.put(assets, "assets");
-      if (
+      const meta = earlier.result as Navigation | undefined;
+      const latest = meta?.contentRevision ?? meta?.revision;
+      if (latest && latest !== committed?.contentRevision) {
+        conflict = true;
+        transaction.abort();
+        return;
+      }
+      const previous = latest ? committed?.project : undefined;
+      const assetsChanged = !previous || previous.assets !== assets;
+      const contentChanged =
         !previous ||
         Object.entries(content).some(
           ([key, value]) => value !== previous[key as keyof DraftCore],
-        )
-      )
-        store.put(content, "content");
-      store.put(navigation, "navigation");
-      if (!earlier.result) store.delete("draft");
+        ) ||
+        Object.keys(previous).some(
+          (key) =>
+            key !== "assets" &&
+            key !== "selected" &&
+            key !== "line" &&
+            !(key in content),
+        );
+      if (assetsChanged) store.put(assets, "assets");
+      if (contentChanged) store.put(content, "content");
+      if (!assetsChanged && !contentChanged && latest) contentRevision = latest;
+      store.put(
+        {
+          selected,
+          line,
+          dirty: snapshot.dirty,
+          revision,
+          contentRevision,
+        } satisfies Navigation,
+        "navigation",
+      );
+      if (!meta) store.delete("draft");
     };
   });
 }
@@ -128,7 +151,7 @@ function writeDraft(db: IDBDatabase, snapshot: Draft) {
 // At most one write is in flight. Rapid changes replace the pending snapshot.
 export async function saveDraft(
   draft: Draft,
-  report: (state: "saving" | "saved" | "unavailable") => void,
+  report: (state: DraftWriteState) => void,
 ) {
   pending = draft;
   if (saving) return;
@@ -142,9 +165,9 @@ export async function saveDraft(
       await writeDraft(db, snapshot);
     }
     report("saved");
-  } catch {
+  } catch (error) {
     pending = undefined;
-    report("unavailable");
+    report(error instanceof DraftConflict ? "conflict" : "unavailable");
   } finally {
     saving = false;
   }

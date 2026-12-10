@@ -27,7 +27,7 @@ import {
   rememberedCapture,
   type CaptureProjectUpdate,
 } from "./captureSession";
-import { restoreDraft, saveDraft } from "./draftStore";
+import { restoreDraft, saveDraft, type DraftWriteState } from "./draftStore";
 import {
   activeClip,
   playbackNow,
@@ -171,6 +171,7 @@ function useDisplay(display: Display | null, clips: Clip[]) {
       id: active.node.id,
       time: at - active.start,
       run: playback.run,
+      playing,
     };
   return { frame, at, playing };
 }
@@ -353,7 +354,7 @@ function Editor() {
   const [future, setFuture] = useState<Project[]>([]);
   const [dirty, setDirty] = useState(false);
   const [draftState, setDraftState] = useState<
-    "loading" | "idle" | "saving" | "saved" | "unavailable"
+    "loading" | "idle" | DraftWriteState
   >("loading");
   const restoring = useRef(true);
   useEffect(() => {
@@ -386,7 +387,12 @@ function Editor() {
     };
   }, []);
   useEffect(() => {
-    if (!dirty || (draftState !== "saving" && draftState !== "unavailable"))
+    if (
+      !dirty ||
+      (draftState !== "saving" &&
+        draftState !== "unavailable" &&
+        draftState !== "conflict")
+    )
       return;
     const protectDraft = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -1471,9 +1477,11 @@ function Editor() {
               ? "Draft saved locally"
               : draftState === "saving"
                 ? "Saving draft…"
-                : draftState === "unavailable"
-                  ? "Draft storage unavailable. Save project to keep a copy."
-                  : ""}
+                : draftState === "conflict"
+                  ? "Another tab saved newer edits. Save this project as a file to keep this tab’s changes."
+                  : draftState === "unavailable"
+                    ? "Draft storage unavailable. Save project to keep a copy."
+                    : ""}
           </small>
           {error && (
             <p className="error" role="alert">

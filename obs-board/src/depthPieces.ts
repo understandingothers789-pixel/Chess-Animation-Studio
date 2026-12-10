@@ -11,6 +11,9 @@ export const spriteSize = 128;
 const frameLimit = 144;
 const geometry = new Map<string, Surface[]>();
 const frames = new Map<string, ImageData>();
+let depthBuffer: Float32Array | undefined;
+let projected = new Float32Array(0);
+let light = new Float32Array(0);
 
 export function isDepthSet(set: string): set is DepthSet {
   return depthSets.some((depth) => depth === set);
@@ -56,7 +59,10 @@ export function depthFrame(
   const yaw = ((pose + (full ? (type === "n" ? -24 : 16) : 0)) * Math.PI) / 180;
   const tilt = full ? 0.3 : 0.13;
   const pixels = new ImageData(spriteSize, spriteSize);
-  const depth = new Float32Array(spriteSize * spriteSize).fill(-Infinity);
+  // Rasterization is synchronous. Only the finished pixels enter the frame cache.
+  const depth = (depthBuffer ??= new Float32Array(
+    spriteSize * spriteSize,
+  )).fill(-Infinity);
   const bold = set === "Tactics Rim";
   const glazed = set === "Ice & Ember";
   const color = glazed
@@ -122,8 +128,10 @@ function rasterize(
     st = Math.sin(tilt);
   const half = spriteSize / 2;
   const scale = spriteSize * 0.385;
-  const projected = new Float32Array(positions.length);
-  const light = new Float32Array(positions.length / 3);
+  if (projected.length < positions.length) {
+    projected = new Float32Array(positions.length);
+    light = new Float32Array(positions.length / 3);
+  }
   for (let i = 0; i < positions.length; i += 3) {
     const x = positions[i],
       y = positions[i + 1],
@@ -180,6 +188,8 @@ function rasterize(
       bz = projected[b * 3 + 2],
       cz = projected[c * 3 + 2];
     const tone = bands?.[face / 3] ? (bold ? 0.79 : 0.84) : 1;
+    const stepU = (cy - ay) / area;
+    const stepV = (by - ay) / area;
     for (let y = top; y <= bottom; y++) {
       const py = y + 0.5 - ay;
       let u = ((left + 0.5 - ax) * (cy - ay) - py * (cx - ax)) / area;
@@ -187,7 +197,7 @@ function rasterize(
       for (
         let x = left, i = y * spriteSize + left;
         x <= right;
-        x++, i++, u += (cy - ay) / area, v -= (by - ay) / area
+        x++, i++, u += stepU, v -= stepV
       ) {
         const w = 1 - u - v;
         if (u < -0.0001 || v < -0.0001 || w < -0.0001) continue;

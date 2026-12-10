@@ -38,7 +38,7 @@ Choose a move, open **Marks & effects**, then click **Reaction GIFs → Browse r
 
 Select a move and open **Marks & effects → Reaction GIFs**. Choose **New meme style** before adding a local image or GIF. Open an existing overlay to change its **Square style**.
 
-- **Replace piece** clips the artwork to one square and hides the piece while the meme plays. The piece returns when the overlay ends.
+- **Replace piece** clips the artwork to one square and hides the piece once that overlay is ready to display. The piece returns when the overlay ends. During playback, GIFs keep showing completed frames while the decoder catches up.
 - **Spill past square** extends the artwork into neighboring squares. Adjust **Spill size**, **Horizontal spill offset**, and **Vertical spill offset**. Use **Hide piece during spill** if you want the graphic to replace the piece. The editor outlines the anchor square, artwork, and capture boundary while you pause on the overlay. Transparent GIFs and PNGs let the board show through around the artwork.
 - **Layer on top** keeps the original square overlay behavior. Existing saved overlays still open with their original placement.
 
@@ -104,5 +104,7 @@ The smoke test opens the generated file via `file://` with networking disabled. 
 The browser build uses the shared project model and playback clock. Draft storage, capture-session bookkeeping, and GIF decoding live in dedicated modules. A future Electron package can reuse the renderer and project files, provide native draft storage, and host the clean capture view in a dedicated window. The current release opens as a self-contained HTML file.
 
 The preview and capture window follow the browser’s animation frames. The editor clock and timeline cursor refresh ten times per second during playback. Small move edits send just the changed positions to the capture window. System clock corrections leave an active recording’s timing intact. An overlay upload stays attached to the move selected when the file was chosen, so you can keep navigating during the import.
+
+If another editor tab saves a newer draft, the older tab shows a draft conflict. **Save project** exports that tab’s own edits as a file. Reloading after saving the file opens the newest browser draft.
 
 The three depth sets are original meshes bundled in the HTML. The shared Canvas renderer uses depth testing and caches orthographic poses. It runs offline without WebGL. If Canvas depth rendering is unavailable, the editor shows a message and both windows use their flat fallback artwork.

@@ -9,7 +9,7 @@ import React, {
   type PointerEvent,
 } from "react";
 import { Chess } from "chess.js";
-import { acquireGif, gifFrameIndex, releaseGif, type Gif } from "./gifFrames";
+import { acquireGif, gifFrameIndex, releaseGif } from "./gifFrames";
 import { gifFrameEnds } from "./gifTiming";
 import { FollowEffect } from "./FollowEffect";
 import { pieceImage, pieceSetFor } from "./pieces";
@@ -30,7 +30,7 @@ import {
 
 export type Frame = {
   selected: string;
-  clip?: { id: string; time: number; run: number };
+  clip?: { id: string; time: number; run: number; playing?: boolean };
   hint?: boolean;
 };
 type BoardGesture = (
@@ -56,50 +56,79 @@ export function pointSquare(file: number, rank: number, black: boolean) {
 function TimedImage({
   url,
   time,
+  playing,
   loop,
   fit,
-  onLoad,
-  onError,
+  overlayKey,
+  replacesPiece,
+  onReady,
 }: {
   url: string;
   time: number;
+  playing?: boolean;
   loop: boolean;
   fit: "contain" | "cover";
-  onLoad?: () => void;
-  onError?: () => void;
+  overlayKey: string;
+  replacesPiece: boolean;
+  onReady: (key: string, url: string, ready: boolean) => void;
 }) {
   const animated = url.startsWith("data:image/gif");
-  const gif = useRef<Gif | undefined>(undefined);
   const ends = useMemo(
     () => (animated ? gifFrameEnds(url) : []),
     [url, animated],
   );
   const index = gifFrameIndex(ends, time, loop);
   const [decoded, setDecoded] = useState<{ url: string; image: string }>();
+  const wanted = useRef({ index, playing });
+  wanted.current = { index, playing };
+  const wake = useRef<() => void>(undefined);
+  const imageElement = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    if (!replacesPiece) return;
+    const image = imageElement.current;
+    if (image?.complete && image.naturalWidth) onReady(overlayKey, url, true);
+    return () => onReady(overlayKey, url, false);
+  }, [overlayKey, replacesPiece, onReady, url]);
   useEffect(() => {
     if (!animated) return;
-    const active = acquireGif(url);
-    gif.current = active;
-    return () => {
-      gif.current = undefined;
-      releaseGif(active);
+    const gif = acquireGif(url);
+    let closed = false;
+    let busy = false;
+    let previous = -1;
+    const request = () => {
+      if (closed || busy || previous === wanted.current.index) return;
+      const next = wanted.current.index;
+      previous = next;
+      busy = true;
+      void gif
+        .frame(next)
+        .then(
+          (image) => {
+            if (
+              !closed &&
+              (wanted.current.playing || wanted.current.index === next)
+            )
+              setDecoded({ url, image });
+          },
+          () => {
+            if (!closed && replacesPiece && wanted.current.index === next)
+              onReady(overlayKey, url, false);
+          },
+        )
+        .finally(() => {
+          busy = false;
+          request();
+        });
     };
-  }, [animated, url]);
-  useEffect(() => {
-    if (!gif.current) return;
-    let active = true;
-    void gif.current.frame(index).then(
-      (image) => {
-        if (active) setDecoded({ url, image });
-      },
-      () => {
-        if (active) onError?.();
-      },
-    );
+    wake.current = request;
+    request();
     return () => {
-      active = false;
+      closed = true;
+      wake.current = undefined;
+      releaseGif(gif);
     };
-  }, [url, index]);
+  }, [animated, url, overlayKey, replacesPiece, onReady]);
+  useEffect(() => wake.current?.(), [index, playing]);
   const source = animated
     ? decoded?.url === url
       ? decoded.image
@@ -108,12 +137,15 @@ function TimedImage({
   if (!source) return null;
   return (
     <img
+      ref={imageElement}
       alt=""
       src={source}
       style={{ objectFit: fit }}
       draggable={false}
-      onLoad={onLoad}
-      onError={onError}
+      onLoad={replacesPiece ? () => onReady(overlayKey, url, true) : undefined}
+      onError={
+        replacesPiece ? () => onReady(overlayKey, url, false) : undefined
+      }
     />
   );
 }
@@ -380,17 +412,9 @@ export function Board({
     () => new Map(project.assets.map((asset) => [asset.id, asset.data])),
     [project.assets],
   );
-  const [loadedAssets, setLoadedAssets] = useState(
+  const [readyOverlays, setReadyOverlays] = useState(
     () => new Map<string, string>(),
   );
-  useEffect(() => {
-    setLoadedAssets((previous) => {
-      const retained = new Map(
-        [...previous].filter(([id, url]) => assets.get(id) === url),
-      );
-      return retained.size === previous.size ? previous : retained;
-    });
-  }, [assets]);
 
   const preparedOverlays = useMemo(() => {
     const phaseTimes = {
@@ -434,15 +458,16 @@ export function Board({
             (overlay.duration - local) / overlay.fade,
           )
         : 1;
-      return [{ overlay, url, square, local, opacity, mode }];
+      const key = JSON.stringify([animated?.id, frame.clip?.run, overlay.id]);
+      return [{ overlay, url, square, local, opacity, mode, key }];
     },
   );
 
   const coveredPieces = new Map<Square, number>();
-  for (const { overlay, url, square, opacity, mode } of overlays) {
+  for (const { overlay, url, square, opacity, mode, key } of overlays) {
     if (
       square &&
-      loadedAssets.get(overlay.asset) === url &&
+      readyOverlays.get(key) === url &&
       (mode === "replace" || (mode === "spill" && overlay.hidePiece))
     ) {
       coveredPieces.set(
@@ -452,16 +477,18 @@ export function Board({
     }
   }
 
-  function updateAssetLoad(id: string, url: string, loaded: boolean) {
-    if ((loadedAssets.get(id) === url) === loaded) return;
-    setLoadedAssets((previous) => {
-      if ((previous.get(id) === url) === loaded) return previous;
-      const next = new Map(previous);
-      if (loaded) next.set(id, url);
-      else next.delete(id);
-      return next;
-    });
-  }
+  const updateOverlayLoad = useCallback(
+    (id: string, url: string, loaded: boolean) => {
+      setReadyOverlays((previous) => {
+        if ((previous.get(id) === url) === loaded) return previous;
+        const next = new Map(previous);
+        if (loaded) next.set(id, url);
+        else next.delete(id);
+        return next;
+      });
+    },
+    [],
+  );
 
   return (
     <div
@@ -687,7 +714,7 @@ export function Board({
         {showBounds && overlays.some((entry) => entry.mode === "spill") && (
           <div className="overlay-capture-guide" aria-hidden="true" />
         )}
-        {overlays.map(({ overlay, url, square, local, opacity, mode }) => {
+        {overlays.map(({ overlay, url, square, local, opacity, mode, key }) => {
           const [x, y] = square ? positionOf(square) : [0, 0];
           const size = !square
             ? 100
@@ -696,7 +723,7 @@ export function Board({
               : 12.5;
           const spillOffset = mode === "spill" ? (size - 12.5) / 2 : 0;
           return (
-            <React.Fragment key={overlay.id + ":" + frame.clip?.run}>
+            <React.Fragment key={key}>
               {showBounds && square && (
                 <>
                   <div
@@ -734,10 +761,16 @@ export function Board({
                 <TimedImage
                   url={url}
                   time={local}
+                  playing={frame.clip?.playing}
                   loop={overlay.loop}
                   fit={overlay.fit}
-                  onLoad={() => updateAssetLoad(overlay.asset, url, true)}
-                  onError={() => updateAssetLoad(overlay.asset, url, false)}
+                  overlayKey={key}
+                  replacesPiece={
+                    !!square &&
+                    (mode === "replace" ||
+                      (mode === "spill" && !!overlay.hidePiece))
+                  }
+                  onReady={updateOverlayLoad}
                 />
               </div>
             </React.Fragment>

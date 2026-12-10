@@ -831,6 +831,7 @@ try {
     .locator(".layer-list details")
     .filter({ hasText: "long-test.gif" });
   await longOverlay.locator("summary").click();
+  await longOverlay.getByLabel("Square style").selectOption("replace");
   await expect(longOverlay.getByLabel("Overlay duration (ms)")).toHaveValue(
     "7200",
   );
@@ -842,6 +843,61 @@ try {
   await expect(longImage).toHaveAttribute("src", currentFrame);
   await page.getByLabel("Seek selected move").fill("6070");
   await expect.poll(() => longImage.getAttribute("src")).not.toBe(currentFrame);
+  const replacedSquare = await captureBoard
+    .locator(".media-overlay")
+    .getAttribute("data-overlay-square");
+  const replacedPiece = captureBoard.locator(
+    `[data-piece="${replacedSquare}"]`,
+  );
+  await expect(replacedPiece).toHaveCSS("opacity", "0");
+  await button("Stop").click();
+  await expect(longImage).toHaveCount(0);
+  await reopened.evaluate(() => {
+    const decode = ImageDecoder.prototype.decode;
+    const stats = { pending: 0, peak: 0, done: 0 };
+    window.slowGif = stats;
+    ImageDecoder.prototype.decode = async function (...args) {
+      stats.pending++;
+      stats.peak = Math.max(stats.pending, stats.peak);
+      try {
+        if (window.releaseGifFrame)
+          await new Promise((resolve) => {
+            window.releaseGifFrame = resolve;
+          });
+        await new Promise((resolve) => setTimeout(resolve, 110));
+        return await decode.apply(this, args);
+      } finally {
+        stats.pending--;
+        stats.done++;
+      }
+    };
+    window.releaseGifFrame = () => {};
+    window.restoreGifDecoder = () => {
+      ImageDecoder.prototype.decode = decode;
+    };
+  });
+  await page.getByLabel("Seek selected move").fill("321");
+  await expect
+    .poll(() => reopened.evaluate(() => window.slowGif.pending))
+    .toBe(1);
+  await expect(replacedPiece).toHaveCSS("opacity", "1");
+  await expect(longImage).toHaveCount(0);
+  await reopened.evaluate(() => {
+    const release = window.releaseGifFrame;
+    delete window.releaseGifFrame;
+    release();
+  });
+  await expect(longImage).toBeVisible();
+  await expect(replacedPiece).toHaveCSS("opacity", "0");
+  await button("Play this move").click();
+  await expect
+    .poll(() => reopened.evaluate(() => window.slowGif.done))
+    .toBeGreaterThanOrEqual(4);
+  await expect(captureStage).toHaveAttribute("data-playing", "true");
+  await expect(longImage).toBeVisible();
+  assert.equal(await reopened.evaluate(() => window.slowGif.peak), 1);
+  await reopened.evaluate(() => window.restoreGifDecoder());
+  await page.getByLabel("Seek selected move").fill("6070");
   await longOverlay.getByLabel("Overlay duration (ms)").fill("150");
   await expect(
     page
@@ -1352,6 +1408,7 @@ try {
   await expect(page.getByLabel("Draft recovery status")).toHaveText(
     "Draft saved locally",
   );
+
   await button("Previous position").click();
   await expect(page.locator(".layer-list summary")).toContainText(
     "slow-upload.gif",
@@ -1974,6 +2031,48 @@ try {
     "Draft saved locally",
   );
 
+  // A second editor can navigate the shared draft until another tab saves a content change.
+  let other;
+  if (desktop) {
+    const opening = desktop.waitForEvent("window");
+    await desktop.evaluate(({ BrowserWindow }, filename) => {
+      const win = new BrowserWindow({ width: 1240, height: 860 });
+      void win.loadFile(filename);
+    }, standalone);
+    other = await opening;
+  } else {
+    other = await context.newPage();
+    await other.goto(pathToFileURL(standalone).href);
+  }
+  other.on("dialog", (dialog) => dialog.accept());
+  try {
+    const elsewhere = other.getByLabel("Draft recovery status");
+    await expect(elsewhere).toHaveText("Draft saved locally");
+    await other
+      .getByRole("button", { name: "Next position", exact: true })
+      .click();
+    await expect(elsewhere).toHaveText("Draft saved locally");
+    await page.getByLabel("Project title").fill("Newer draft survives");
+    await expect(page.getByLabel("Draft recovery status")).toHaveText(
+      "Draft saved locally",
+    );
+    await other
+      .getByRole("button", { name: "Next position", exact: true })
+      .click();
+    await expect(elsewhere).toContainText("Another tab saved newer edits");
+    await other.getByLabel("Project title").fill("Older tab’s local edit");
+    await expect(elsewhere).toContainText("Another tab saved newer edits");
+    await expect(other.getByLabel("Project title")).toHaveValue(
+      "Older tab’s local edit",
+    );
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Newer draft survives" }),
+    ).toBeVisible();
+  } finally {
+    await other.close();
+  }
+
   // A browser lacking Canvas still loads the same saved project and shows flat art.
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
@@ -1993,7 +2092,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, media and captions, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, and creator looks at phone size.",
+    "PASS: offline editor and capture, chess rules and variations, media and captions, bounded slow GIF decoding, replacement readiness, cross-tab draft protection, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, and creator looks at phone size.",
   );
 } finally {
   await desktop?.close();

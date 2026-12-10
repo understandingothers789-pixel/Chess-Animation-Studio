@@ -169,6 +169,17 @@ function coordinateColor(hex: string) {
   return lightness > 0.18 ? "#111" : "#fff";
 }
 
+// Editor and capture board wrappers share the same immutable node array.
+const boardLookups = new WeakMap<Node[], Map<string, Node>>();
+export function boardNodeLookup(nodes: Node[]) {
+  let lookup = boardLookups.get(nodes);
+  if (!lookup) {
+    lookup = new Map(nodes.map((node) => [node.id, node]));
+    boardLookups.set(nodes, lookup);
+  }
+  return lookup;
+}
+
 export function Board({
   project,
   frame,
@@ -194,10 +205,7 @@ export function Board({
   drawMark?: (...gesture: Parameters<BoardGesture>) => Mark | undefined;
   onWheelStep?: (direction: -1 | 1) => void;
 }) {
-  const lookup = useMemo(
-    () => new Map(project.nodes.map((node) => [node.id, node])),
-    [project.nodes],
-  );
+  const lookup = boardNodeLookup(project.nodes);
   const staticNode = lookup.get(frame.selected) ?? project.nodes[0];
   const animated = frame.clip ? lookup.get(frame.clip.id) : undefined;
   const parent = animated?.parent ? lookup.get(animated.parent) : undefined;
@@ -442,13 +450,14 @@ export function Board({
             square,
             mode,
             start: phaseTimes[overlay.phase] + overlay.offset,
+            key: JSON.stringify([animated.id, frame.clip?.run, overlay.id]),
           },
         ];
       }) ?? []
     );
-  }, [animated?.overlays, assets, hold, landing, moving]);
+  }, [animated, assets, frame.clip?.run, hold, landing, moving]);
   const overlays = preparedOverlays.flatMap(
-    ({ overlay, url, square, mode, start }) => {
+    ({ overlay, url, square, mode, start, key }) => {
       const local = time - start;
       if (local < 0 || local >= overlay.duration) return [];
       const opacity = overlay.fade
@@ -458,7 +467,6 @@ export function Board({
             (overlay.duration - local) / overlay.fade,
           )
         : 1;
-      const key = JSON.stringify([animated?.id, frame.clip?.run, overlay.id]);
       return [{ overlay, url, square, local, opacity, mode, key }];
     },
   );

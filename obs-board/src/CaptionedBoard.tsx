@@ -1,13 +1,10 @@
-import React, { useMemo, type ComponentProps } from "react";
-import { Board } from "./Board";
+import React, { type ComponentProps } from "react";
+import { Board, boardNodeLookup } from "./Board";
 import { phaseStart } from "./model";
 
 export function CaptionedBoard(props: ComponentProps<typeof Board>) {
   const { project, frame } = props;
-  const lookup = useMemo(
-    () => new Map(project.nodes.map((node) => [node.id, node])),
-    [project.nodes],
-  );
+  const lookup = boardNodeLookup(project.nodes);
   const step = lookup.get(frame.clip?.id ?? frame.selected);
   const caption = step?.captions;
   const local = frame.clip?.time;

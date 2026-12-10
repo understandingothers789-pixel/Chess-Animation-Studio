@@ -2073,6 +2073,71 @@ try {
     await other.close();
   }
 
+  await position('[Event "Retiming a paused preview"]\n\n1. e4 e5 2. Nf3 *');
+  await button("Next position").click();
+  await button("Marks & effects").click();
+  await page.getByText("Fine-tune timing and motion", { exact: true }).click();
+  const initialSeek = await page.evaluate(
+    () => window.obsChessBoard.getTimeline().moves[1].start + 100,
+  );
+  await page.evaluate(
+    (time) => window.obsChessBoard.renderAt(time),
+    initialSeek,
+  );
+  await expect(captureStage).toHaveAttribute(
+    "data-time-ms",
+    String(initialSeek),
+  );
+  const positionBeforeEdit = await captureBoard.getAttribute("data-fen");
+  const hold = page.getByLabel("After hold (ms)");
+  await hold.fill(String(Number(await hold.inputValue()) + 1000));
+  await expect(captureStage).toHaveAttribute(
+    "data-time-ms",
+    String(initialSeek + 1000),
+  );
+  await expect(captureStage).toHaveAttribute("data-playing", "false");
+  await expect(captureBoard).toHaveAttribute("data-fen", positionBeforeEdit);
+
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== "older-project.obsboard.json") return read.call(this);
+      return new Promise((resolve) => {
+        window.releaseOlderProject = async () => {
+          const contents = await read.call(this);
+          resolve(contents);
+        };
+      });
+    };
+  });
+  const projectInput = page.getByLabel("Open board project file");
+  const raceProject = JSON.parse(await readFile(creatorSave));
+  raceProject.title = "Older project selection";
+  await projectInput.setInputFiles({
+    name: "older-project.obsboard.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(raceProject)),
+  });
+  await expect
+    .poll(() => page.evaluate(() => !!window.releaseOlderProject))
+    .toBe(true);
+  raceProject.title = "Newest project selection";
+  raceProject.style.pieceSet = "Ice & Ember";
+  await projectInput.setInputFiles({
+    name: "newest-project.obsboard.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(raceProject)),
+  });
+  const newest = page.getByRole("heading", {
+    name: "Newest project selection",
+  });
+  await expect(newest).toBeVisible();
+  await page.evaluate(() => window.releaseOlderProject());
+  await expect(newest).toBeVisible();
+  await expect(page.getByLabel("Draft recovery status")).toHaveText(
+    "Draft saved locally",
+  );
+
   // A browser lacking Canvas still loads the same saved project and shows flat art.
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
@@ -2092,7 +2157,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, media and captions, bounded slow GIF decoding, replacement readiness, cross-tab draft protection, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, and creator looks at phone size.",
+    "PASS: offline editor and capture, chess rules and variations, media and captions, bounded slow GIF decoding, replacement readiness, cross-tab draft protection, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, creator looks at phone size, project-open race protection, and preserved seek position after retiming.",
   );
 } finally {
   await desktop?.close();

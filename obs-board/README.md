@@ -107,4 +107,6 @@ The preview and capture window follow the browser’s animation frames. The edit
 
 If another editor tab saves a newer draft, the older tab shows a draft conflict. **Save project** exports that tab’s own edits as a file. Reloading after saving the file opens the newest browser draft.
 
+When you choose project files in quick succession, the newest selection takes precedence. Changing the duration of an earlier move preserves the frame of your paused preview as the move shifts on the timeline.
+
 The three depth sets are original meshes bundled in the HTML. The shared Canvas renderer uses depth testing and caches orthographic poses. It runs offline without WebGL. If Canvas depth rendering is unavailable, the editor shows a message and both windows use their flat fallback artwork.

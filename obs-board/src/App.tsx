@@ -32,6 +32,7 @@ import {
   activeClip,
   playbackNow,
   recordingRange,
+  retimeTransport,
   timed,
   type Clip,
   type Transport,
@@ -448,6 +449,7 @@ function Editor() {
     }
   }, [panelSide]);
   const clipboard = useRef<Mark[]>([]);
+  const projectOpenRequest = useRef(0);
   const projectFile = useRef<HTMLInputElement>(null);
   const piecePackRequest = useRef(0);
   const line = useMemo(() => pathTo(project), [project.nodes, project.line]);
@@ -655,37 +657,12 @@ function Editor() {
               (!nodes[i] || clipDuration(node) !== clipDuration(nodes[i])),
           ))
       ) {
+        const before =
+          previous === project ? clips : timeline(pathTo(previous));
         const updated = timeline(pathTo(draft));
-        setTransport((current) => {
-          if (!current || !updated.length) return null;
-          const currentClip = current.clipId
-            ? updated.find((clip) => clip.node.id === current.clipId)
-            : undefined;
-          if (current.clipId && !currentClip) return null;
-          const range = current.range && recordingRange(updated, current.range);
-          const from = currentClip?.start ?? range?.from ?? 0;
-          const to = currentClip?.end ?? range?.to ?? updated.at(-1)!.end;
-          const rate = range?.rate ?? current.rate;
-          if (
-            current.from === from &&
-            current.to === to &&
-            current.rate === rate
-          )
-            return current;
-          const now = playbackNow();
-          const previousTime = timed(current, now);
-          const at = Math.min(to, from + previousTime - current.from);
-          const wasPlaying =
-            current.epoch !== null && previousTime < current.to;
-          return {
-            ...current,
-            from,
-            to,
-            at,
-            rate,
-            epoch: wasPlaying && at < to ? now : null,
-          };
-        });
+        setTransport(
+          (current) => current && retimeTransport(current, before, updated),
+        );
       }
       set(draft, true);
       setDirty(true);
@@ -726,6 +703,7 @@ function Editor() {
       }
     }
     piecePackRequest.current++;
+    projectOpenRequest.current++;
     set(next, false);
     setAnchorOverlay(null);
     setInspectedOverlay(undefined);
@@ -1285,12 +1263,16 @@ function Editor() {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (!file) return;
+            const request = ++projectOpenRequest.current;
             try {
               if (file.size > 24_000_000)
                 throw Error("Choose a project file under 24 MB.");
-              reset(openProject(await file.text()), "Project opened.");
+              const contents = await file.text();
+              if (request === projectOpenRequest.current)
+                reset(openProject(contents), "Project opened.");
             } catch (cause) {
-              setError((cause as Error).message);
+              if (request === projectOpenRequest.current)
+                setError((cause as Error).message);
             }
           }}
         />

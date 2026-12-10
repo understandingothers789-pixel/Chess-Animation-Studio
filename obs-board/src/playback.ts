@@ -65,6 +65,46 @@ export function recordingRange(clips: Clip[], range?: Project["range"]) {
   };
 }
 
+export function retimeTransport(
+  current: Transport,
+  previous: Clip[],
+  updated: Clip[],
+  now = playbackNow(),
+): Transport | null {
+  if (!updated.length) return null;
+  const audition = current.clipId
+    ? updated.find((clip) => clip.node.id === current.clipId)
+    : undefined;
+  if (current.clipId && !audition) return null;
+  const range = current.range && recordingRange(updated, current.range);
+  const from = audition?.start ?? range?.from ?? 0;
+  const to = audition?.end ?? range?.to ?? updated.at(-1)!.end;
+  const rate = range?.rate ?? current.rate;
+  const elapsed = timed(current, now);
+  const shown = activeClip(previous, current, elapsed);
+  const next = shown && updated.find((clip) => clip.node.id === shown.node.id);
+  const nextTime = next
+    ? Math.min(next.end, next.start + elapsed - shown.start)
+    : from + elapsed - current.from;
+  const at = Math.max(from, Math.min(to, nextTime));
+  if (
+    at === elapsed &&
+    from === current.from &&
+    to === current.to &&
+    rate === current.rate
+  )
+    return current;
+  const playing = current.epoch !== null && elapsed < current.to;
+  return {
+    ...current,
+    from,
+    to,
+    at,
+    rate,
+    epoch: playing && at < to ? now : null,
+  };
+}
+
 export function recordingCues(
   clips: Clip[],
   assets: Project["assets"],

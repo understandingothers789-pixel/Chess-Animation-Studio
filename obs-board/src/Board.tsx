@@ -11,12 +11,17 @@ import React, {
 import { Chess } from "chess.js";
 import { acquireGif, gifFrameIndex, releaseGif } from "./gifFrames";
 import { gifFrameEnds } from "./gifTiming";
+import { attackLines, shortsColor } from "./shorts";
+import { AttackReveal, Comet, PuzzleClock, MoveBadge } from "./ShortsArt";
 import { FollowEffect } from "./FollowEffect";
 import { pieceImage, pieceSetFor } from "./pieces";
 import { depthPose, isDepthSet } from "./depthPieces";
 import { PieceVisual } from "./PieceVisual";
 import {
   beforeHold,
+  countdownMs,
+  revealDuration,
+  badgeColors,
   defaultSpillScale,
   defaultStyle,
   isAccentEffect,
@@ -212,6 +217,7 @@ export function Board({
   const time = frame.clip?.time ?? 0;
   const motion = animated?.motion;
   const hold = animated ? beforeHold(animated) : 0;
+  const intro = animated ? countdownMs(animated) : 0;
   const landing = motion ? hold + motion.travel : 0;
   const travelling = !!(
     motion &&
@@ -276,11 +282,33 @@ export function Board({
   const raw = travelling && motion ? (time - hold) / motion.travel : 0;
   const progress = motion ? ease(raw, motion.easing) : 0;
   const arc = Math.sin(raw * Math.PI);
-  const phase = motion
-    ? phases[
-        time < hold ? 0 : time < landing ? 1 : time < landing + 100 ? 2 : 3
-      ]
-    : undefined;
+  const fx = motion?.shorts;
+  const tint = fx?.color ?? shortsColor;
+  const revealMs = revealDuration(fx);
+  const revealPhase = revealMs ? (time - landing) / revealMs : -1;
+  const revealing = revealPhase >= 0 && revealPhase < 1;
+  const revealAlpha = Math.min(1, (1 - revealPhase) * 6);
+  const attacks = useMemo(
+    () =>
+      fx?.lines && moving && animated
+        ? attackLines(animated.fen, moving.to)
+        : [],
+    [fx?.lines, moving?.to, animated?.fen],
+  );
+  const clockPoint = useMemo(() => {
+    if (!intro) return;
+    // Keep the clock clear of the pieces, coordinates and both caption bands.
+    for (const y of [1, 6, 2, 5, 3, 4])
+      for (const x of [6, 1, 5, 2, 4, 3, 7, 0])
+        if (!artwork.some((piece) => piece.x === x && piece.y === y))
+          return [x, y];
+  }, [intro, artwork]);
+  const phase =
+    motion && time >= intro
+      ? phases[
+          time < hold ? 0 : time < landing ? 1 : time < landing + 100 ? 2 : 3
+        ]
+      : undefined;
   const marks = useMemo(() => {
     const visible = current.marks.filter((mark) => mark.phase === "Position");
     if (animated && phase)
@@ -426,7 +454,7 @@ export function Board({
 
   const preparedOverlays = useMemo(() => {
     const phaseTimes = {
-      "Before move": 0,
+      "Before move": intro,
       "During move": hold,
       "On landing": landing,
       "After move": landing + 100,
@@ -455,7 +483,7 @@ export function Board({
         ];
       }) ?? []
     );
-  }, [animated, assets, frame.clip?.run, hold, landing, moving]);
+  }, [animated, assets, frame.clip?.run, hold, landing, moving, intro]);
   const overlays = preparedOverlays.flatMap(
     ({ overlay, url, square, mode, start, key }) => {
       const local = time - start;
@@ -582,6 +610,49 @@ export function Board({
           onBoard={onBoard}
         />
         <Marks marks={marks} black={black} kind="fill" />
+        {moving && motion && fx && (travelling || revealing) && (
+          <svg
+            viewBox="0 0 8 8"
+            aria-hidden="true"
+            className="board-accent board-accent-under"
+          >
+            {fx.badge &&
+              [moving.from, moving.to].map((square) => {
+                const [x, y] = positionOf(square);
+                return (
+                  <rect
+                    key={square}
+                    x={x}
+                    y={y}
+                    width="1"
+                    height="1"
+                    fill={badgeColors[fx.badge!]}
+                    opacity={
+                      0.55 * (travelling ? Math.min(1, raw * 7) : revealAlpha)
+                    }
+                  />
+                );
+              })}
+            {travelling && fx.comet && (
+              <Comet
+                raw={raw}
+                color={tint}
+                point={(at) => {
+                  const [x, y] = positionOf(moving.from);
+                  const [u, v] = positionOf(moving.to);
+                  const p = ease(at, motion.easing);
+                  return [
+                    x + 0.5 + (u - x) * p,
+                    y +
+                      0.5 +
+                      (v - y) * p -
+                      motion.lift * Math.sin(at * Math.PI),
+                  ];
+                }}
+              />
+            )}
+          </svg>
+        )}
         {artwork.map((piece) => {
           const { x, y, source, set } = piece;
           const hasDepth = isDepthSet(set);
@@ -719,6 +790,41 @@ export function Board({
               />
             );
           })()}
+        {time < intro && clockPoint && (
+          <svg viewBox="0 0 8 8" aria-hidden="true" className="board-accent">
+            <PuzzleClock
+              remaining={intro - time}
+              total={intro}
+              color={tint}
+              at={clockPoint}
+            />
+          </svg>
+        )}
+        {revealing && fx && moving && (
+          <svg
+            viewBox="0 0 8 8"
+            aria-hidden="true"
+            className="board-accent"
+            opacity={revealAlpha}
+          >
+            {fx.lines && (
+              <AttackReveal
+                lines={attacks}
+                move={moving}
+                position={positionOf}
+                phase={revealPhase}
+                color={tint}
+              />
+            )}
+            {fx.badge && (
+              <MoveBadge
+                badge={fx.badge}
+                at={positionOf(moving.to)}
+                phase={revealPhase}
+              />
+            )}
+          </svg>
+        )}
         {showBounds && overlays.some((entry) => entry.mode === "spill") && (
           <div className="overlay-capture-guide" aria-hidden="true" />
         )}

@@ -2,6 +2,25 @@
 
 Save [obs-chess-board.html](obs-chess-board.html) to your computer and double-click it in Chrome or Edge. From GitHub’s file view, use **Download raw file**. The single HTML file includes the chess rules, artwork and example. You can open it offline.
 
+## Try a nine-second puzzle
+
+Go to **First position** and click **Load timed puzzle** below the board. Press **Play sequence** to see the question, the knight fork and the queen capture. Select **Nf6+** to change the question, animation and answer. Save your current work before loading the example.
+
+### Shorts effects
+
+Choose a move in **Moves & puzzle**. The **Shorts effects** panel appears below the move list and at the top of **Marks & effects**. Click a button to apply and preview an effect. Click it again to turn it off. A star in the move list identifies moves with these effects.
+
+| Control | What viewers see |
+| --- | --- |
+| **Countdown** | A one- to five-second timer on an empty square and a shrinking border. The timer runs before the move’s hint, hold and meme. Enter a question in **Top caption until landing**. In **Captions**, set the answer to **On landing**. Choose outside captions to leave every square visible. |
+| **Comet** | A tapering trail follows the piece through its actual slide, jump or flip and disappears on landing. |
+| **Attacks** | Animated arrows and brackets pick out up to two attacked pieces, prioritizing the king and queen. Discovered checks start at the checking piece. With no targets, **Move trace** shows the path just played. The lines describe attacks, including attacks by pinned pieces. They do not predict the best reply. |
+| **Badge** | A symbol pops onto the upper right of the destination. Both move squares take its color. Pick `!!`, `!`, `!?`, `?!`, `?` or `??` yourself. The board does not score the move. |
+
+**Accent** sets the timer, trail and arrow color. **Reveal** sets how long the lines and badge stay up. A longer reveal extends short moves without changing the saved after hold. **Replay move** includes the full countdown. When you change a trail, line or badge, playback skips straight to the motion. Click the **Shorts** timeline row to inspect a frame. The effects are saved in projects and Move Looks. Attack lines update to match each new position.
+
+For a quiet lesson, try **Countdown** and **Attacks** alone. For a fast capture, try **Comet** with a short badge reveal. When fitting a recording range to a target length, the countdown scales with the rest of the sequence.
+
 ## Make a short
 
 1. The editable knight fork opens on first launch. Later launches recover the last local draft. Stepping through moves saves the position separately so embedded media is only written when that media changes. Try **Reveal hint**, then **Reveal solution**. For your own puzzle, choose **Paste FEN or PGN**, paste a position and play the solution on the board. You can also open **Position editor** to place pieces yourself.
@@ -92,6 +111,7 @@ Run from the repository root.
 ```sh
 npm ci
 node obs-board/build.mjs
+npx vitest run obs-board/shorts.test.ts
 npx tsc -p obs-board/tsconfig.json
 npx playwright install chromium
 node obs-board/smoke.mjs

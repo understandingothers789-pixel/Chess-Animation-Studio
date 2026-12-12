@@ -131,8 +131,35 @@ export const followNames = [
 export function isAccentEffect(name: string): name is AccentName {
   return Object.hasOwn(accentEffects, name);
 }
+export const badgeColors = {
+  "!!": "#008eae",
+  "!": "#19804f",
+  "!?": "#5466c7",
+  "?!": "#b67100",
+  "?": "#d05b05",
+  "??": "#d52f43",
+} as const;
+export type Badge = keyof typeof badgeColors;
+const shortsSchema = z.object({
+  question: z.string().max(80).optional(),
+  countdown: z.number().int().min(1).max(5).optional(),
+  comet: z.boolean().optional(),
+  lines: z.boolean().optional(),
+  badge: z.enum(Object.keys(badgeColors) as [Badge, ...Badge[]]).optional(),
+  color: color.optional(),
+  revealMs: ms.min(400).max(4000).optional(),
+});
+export type Shorts = z.infer<typeof shortsSchema>;
+export function revealDuration(fx?: Shorts) {
+  return fx?.lines || fx?.badge ? (fx.revealMs ?? 1250) : 0;
+}
+export function countdownMs(node: Node) {
+  return (node.motion.shorts?.countdown ?? 0) * 1000;
+}
+
 const motionSchema = z.object({
   preset: z.enum(presetNames),
+  shorts: shortsSchema.optional(),
   before: ms,
   travel: ms.min(50),
   after: ms,
@@ -481,11 +508,13 @@ export function exportPgn(p: Project) {
 }
 
 export function beforeHold(node: Node) {
-  return Math.max(node.motion.before, minimumMemeHold(node));
+  return (
+    countdownMs(node) + Math.max(node.motion.before, minimumMemeHold(node))
+  );
 }
 
 export function phaseStart(node: Node, phase: Phase) {
-  if (phase === "Before move") return 0;
+  if (phase === "Before move") return countdownMs(node);
   const before = beforeHold(node);
   if (phase === "During move") return before;
   return before + node.motion.travel + (phase === "After move" ? 100 : 0);
@@ -495,12 +524,13 @@ export function clipDuration(node: Node) {
   const before = beforeHold(node);
   const landing = before + node.motion.travel;
   const starts: Record<Phase, number> = {
-    "Before move": 0,
+    "Before move": countdownMs(node),
     "During move": before,
     "On landing": landing,
     "After move": landing + 100,
   };
-  let end = landing + node.motion.after;
+  let end =
+    landing + Math.max(node.motion.after, revealDuration(node.motion.shorts));
   if (node.motion.follow !== "None")
     end = Math.max(
       end,

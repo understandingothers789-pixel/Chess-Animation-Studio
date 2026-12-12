@@ -168,6 +168,63 @@ try {
   await expect(popupFirst.locator(".rank")).toHaveText("8");
   await popup.screenshot({ path: path.join(evidence, "capture-landing.png") });
 
+  // Every Shorts layer is independent of the existing flip, hint and GIF.
+  await button("Countdown").click();
+  await page.getByLabel("Countdown length").selectOption("2");
+  await page.getByLabel("Top caption until landing").fill("Find the fork");
+  await expect(popup.locator("[data-countdown]")).toHaveText("2");
+  await expect(popup.locator('[data-caption-slot="top"]')).toHaveText(
+    "Find the fork",
+  );
+  await expect(popup.locator(".media-overlay, [data-mark=arrow]")).toHaveCount(
+    0,
+  );
+  await button("Comet").click();
+  await button("Attacks").click();
+  await button("Badge").click();
+  await button("Badge ??").click();
+  await page.getByLabel("Reveal duration").selectOption("1800");
+  await button("See landing").click();
+  for (const view of [board, popup.locator(".board")]) {
+    await expect(
+      view.locator('[data-line="f6-g8"],[data-line="f6-e8"]'),
+    ).toHaveCount(2);
+    await expect(view.locator("[data-badge]")).toHaveText("??");
+  }
+  await expect(popup.locator('[data-caption-slot="top"]')).toHaveCount(0);
+  await button("Flip board").click();
+  await expect(popup.locator("[data-badge]")).toHaveAttribute(
+    "transform",
+    /translate\(2.94 5.06\)/,
+  );
+  await button("Flip board").click();
+  await button("Inspect Comet trail").click();
+  await expect(popup.locator("[data-comet]")).toHaveCount(1);
+  await page.getByLabel("Seek selected move").fill("2200");
+  await expect(popup.locator(".media-overlay")).toHaveCount(1);
+  await expect(popup.locator('[data-mark="arrow"]')).toHaveCount(1);
+  const shortsSaved = await download(
+    "Save project",
+    "timed-fork.obsboard.json",
+  );
+  const timedFork = JSON.parse(await readFile(shortsSaved));
+  assert.equal(timedFork.nodes[1].motion.preset, "Flip");
+  assert.equal(timedFork.nodes[1].motion.before, 720);
+  assert.equal(timedFork.nodes[1].motion.shorts.badge, "??");
+  await page.getByLabel("Open board project file").setInputFiles(shortsSaved);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await button("See landing").click();
+  await expect(popup.locator("[data-badge]")).toHaveText("??");
+  await button("Countdown").click();
+  await button("Comet").click();
+  await button("Attacks").click();
+  await button("Badge").click();
+  await expect(page.getByLabel("Seek selected move")).toHaveAttribute(
+    "max",
+    "2650",
+  );
+  await button("Stop").click();
+
   await button("Marks & effects").click();
   await page.getByLabel("Main motion").selectOption("Zoom");
   await expect(board.locator(".moving-piece")).toHaveCount(1);
@@ -2031,6 +2088,39 @@ try {
     "Draft saved locally",
   );
 
+  // The timed example must keep the prompt clear of the pieces and swap it
+  // for the solution in the clean capture window at exactly the landing.
+  if (await button("First position").isEnabled())
+    await button("First position").click();
+  await button("Load timed puzzle").click();
+  await seekTime(1200);
+  await expect(captureBoard.locator("[data-countdown]")).toHaveText("2");
+  await expect(captureStage.locator('[data-caption-slot="top"]')).toContainText(
+    "Can you win",
+  );
+  await seekTime(3700);
+  await expect(captureStage.locator('[data-caption-slot="top"]')).toContainText(
+    "A knight fork",
+  );
+  await button("Nf6+").click();
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert(
+    await page
+      .locator(".shorts-tools button")
+      .evaluateAll(
+        (buttons) =>
+          buttons.length === 4 &&
+          buttons.every((b) => b.scrollWidth <= b.clientWidth),
+      ),
+  );
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByLabel("Open board project file").setInputFiles(creatorSave);
+  await expect(page.locator(".notice")).toHaveText("Project opened.");
+  await setArtwork("Ice & Ember");
+  await expect(page.getByLabel("Draft recovery status")).toHaveText(
+    "Draft saved locally",
+  );
+
   // A second editor can navigate the shared draft until another tab saves a content change.
   let other;
   if (desktop) {
@@ -2157,7 +2247,7 @@ try {
   assert.deepEqual(network, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: offline editor and capture, chess rules and variations, media and captions, bounded slow GIF decoding, replacement readiness, cross-tab draft protection, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, creator looks at phone size, project-open race protection, and preserved seek position after retiming.",
+    "PASS: offline editor and capture, Shorts timer, trail, attacks and badges, chess rules and variations, media and captions, bounded slow GIF decoding, replacement readiness, cross-tab draft protection, marks and Undo/Redo, project and PGN export, popup recovery, responsive layouts, 999-ply navigation, compact capture updates, 2D/2.5D/3D rendering, site references and credits, side-specific selection, mixed saves, missing pack fallback, overlapping local imports, creator looks at phone size, project-open race protection, and preserved seek position after retiming.",
   );
 } finally {
   await desktop?.close();

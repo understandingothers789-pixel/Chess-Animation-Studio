@@ -8,6 +8,12 @@ export function CaptionedBoard(props: ComponentProps<typeof Board>) {
   const step = lookup.get(frame.clip?.id ?? frame.selected);
   const caption = step?.captions;
   const local = frame.clip?.time;
+  const prompt =
+    step?.motion.shorts?.countdown &&
+    local !== undefined &&
+    local < phaseStart(step, "On landing")
+      ? step.motion.shorts.question?.trim()
+      : undefined;
   const show =
     step &&
     caption &&
@@ -21,7 +27,8 @@ export function CaptionedBoard(props: ComponentProps<typeof Board>) {
   const bands = layout === "bands";
 
   const render = (side: "top" | "bottom") => {
-    const text = show ? caption[side].trim() : "";
+    const text =
+      side === "top" && prompt ? prompt : show ? caption[side].trim() : "";
     if (!text && !bands) return null;
     return (
       <div

@@ -1267,3 +1267,130 @@ dialog > * + * {
   aspect-ratio: 1;
   object-fit: contain;
 }
+
+.shorts-open,
+.shorts-dot {
+  color: var(--accent);
+}
+.shorts-dot {
+  float: right;
+}
+.move-ply[aria-current] .shorts-dot {
+  color: #344638;
+}
+.shorts-panel {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #496359;
+  background: linear-gradient(125deg, #223832, #162723);
+}
+.shorts-panel h3,
+.shorts-replay,
+.shorts-options,
+.shorts-options label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.shorts-panel h3 {
+  color: #fff1d0;
+}
+.shorts-panel h3 svg,
+.shorts-panel h3 span {
+  color: var(--accent);
+}
+.shorts-replay,
+.shorts-options,
+.shorts-options button,
+.shorts-options select {
+  font-size: 12px;
+}
+.shorts-replay,
+.shorts-options button,
+.shorts-options select {
+  padding: 4px 7px;
+}
+.shorts-tools,
+.badge-choices {
+  display: grid;
+  gap: 5px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.shorts-tools button,
+.badge-choices button {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  gap: 4px;
+  padding: 7px 1px;
+}
+.shorts-tools svg {
+  color: #8be0c9;
+  width: 22px;
+  height: 22px;
+}
+.shorts-tools button[aria-pressed="true"],
+.badge-choices button[aria-pressed="true"] {
+  border-color: #92edca;
+  background: #2b5244;
+}
+.shorts-tools button:first-child {
+  font-size: clamp(10px, 0.9vw, 12px);
+}
+.shorts-symbol {
+  display: grid;
+  place-items: center;
+  color: white;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 900;
+}
+.shorts-options {
+  justify-content: space-between;
+}
+.shorts-options input[type="color"] {
+  width: 40px;
+  height: 25px;
+}
+.badge-choices {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.badge-choices button {
+  padding: 3px 1px;
+}
+.shorts-cue {
+  position: absolute;
+  inset-block: 2px;
+  padding: 0 3px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  color: #ebffff;
+  background: #205662;
+  border-color: #39818d;
+}
+.shorts-question {
+  min-width: 0;
+}
+.shorts-question input {
+  width: 100%;
+}
+@media (max-width: 365px) {
+  .shorts-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shorts-tools button:first-child {
+    font-size: 12px;
+  }
+  .shorts-panel .move-heading {
+    flex-wrap: wrap;
+  }
+}

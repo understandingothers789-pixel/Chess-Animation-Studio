@@ -94,6 +94,7 @@ export const Inspector = memo(function Inspector({
   function applyMotionPreset(preset: Motion["preset"]) {
     const next = {
       ...newMotion(preset),
+      shorts: motion.shorts,
       before: motion.before,
       after: motion.after,
       follow: motion.follow,
@@ -178,7 +179,7 @@ export const Inspector = memo(function Inspector({
       validateMemeHold(draft);
     });
   const numeric = (
-    key: keyof Motion,
+    key: Exclude<keyof Motion, "shorts">,
     label: string,
     min: number,
     max: number,

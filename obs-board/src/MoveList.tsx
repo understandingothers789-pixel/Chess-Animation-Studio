@@ -40,6 +40,11 @@ function moveButton(
       title={move.move ? `${move.san} · ${move.motion.preset}` : undefined}
     >
       {move.san || "Starting position"}
+      {move.motion.shorts && (
+        <span className="shorts-dot" aria-hidden="true">
+          ✦
+        </span>
+      )}
     </button>
   );
 }

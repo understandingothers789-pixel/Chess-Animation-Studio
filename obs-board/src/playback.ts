@@ -1,3 +1,4 @@
+import { shortsCues } from "./shorts";
 import { phaseStart, type Project, type timeline } from "./model";
 
 export type Clip = ReturnType<typeof timeline>[number];
@@ -121,6 +122,13 @@ export function recordingCues(
           ? [{ at: base, text: node.cue.trim(), kind: "Narration" }]
           : []),
         { at: base + landing, text: node.san, kind: "Land" },
+        ...shortsCues(node, landing - node.motion.travel, landing).map(
+          (cue) => ({
+            text: cue.text,
+            at: base + cue.at,
+            kind: "Effect",
+          }),
+        ),
         ...node.overlays.map((item) => ({
           at: base + phaseStart(node, item.phase) + item.offset,
           text: names.get(item.asset) ?? "Meme",

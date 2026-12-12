@@ -1,4 +1,10 @@
-import React, { memo, useRef, useState, type PointerEvent } from "react";
+import React, {
+  memo,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import {
   clipDuration,
   phaseStart,
@@ -7,6 +13,7 @@ import {
   type Node,
   type Project,
 } from "./model";
+import { shortsCues } from "./shorts";
 import { seconds, type EditNode } from "./Inspector";
 
 type Block = {
@@ -39,6 +46,10 @@ export const MoveTimeline = memo(function MoveTimeline({
   const duration = clipDuration(node);
   const departure = phaseStart(node, "During move");
   const landing = phaseStart(node, "On landing");
+  const shorts = useMemo(
+    () => shortsCues(node, departure, landing),
+    [node, departure, landing],
+  );
   const blocks: Block[] = [
     {
       key: "motion",
@@ -100,7 +111,9 @@ export const MoveTimeline = memo(function MoveTimeline({
       );
       return { start: block.phase + offset, length: block.length };
     }
-    const latest = block.extendsHold ? 12000 - block.start : 12000;
+    const latest = block.extendsHold
+      ? 12000 - (block.start - block.phase)
+      : 12000;
     return {
       start: block.start,
       length: Math.max(50, Math.min(latest, block.length + delta)),
@@ -195,6 +208,33 @@ export const MoveTimeline = memo(function MoveTimeline({
         onChange={(e) => seek(e.target.valueAsNumber)}
       />
       <div className="timeline-rows">
+        {shorts.length > 0 && (
+          <div className="timeline-row">
+            <span>Shorts</span>
+            <div className="timeline-track">
+              <div
+                className="timeline-cursor"
+                aria-hidden="true"
+                style={{ left: (localTime / duration) * 100 + "%" }}
+              />
+              {shorts.map((cue) => (
+                <button
+                  className="shorts-cue"
+                  key={cue.text}
+                  style={{
+                    left: (cue.at / duration) * 100 + "%",
+                    width: (cue.duration / duration) * 100 + "%",
+                  }}
+                  title={cue.text + " · " + seconds(cue.at)}
+                  aria-label={"Inspect " + cue.text}
+                  onClick={() => seek(cue.at + cue.duration * 0.55)}
+                >
+                  {cue.text}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {blocks.map((block) => {
           const shown = preview?.key === block.key ? preview : block;
           const left = Math.min(97, (shown.start / duration) * 100);

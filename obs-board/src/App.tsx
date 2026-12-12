@@ -41,6 +41,7 @@ import { MoveTimeline } from "./MoveTimeline";
 import { MarkToolbar, type BoardTool } from "./MarkToolbar";
 import { RecordRange } from "./RecordRange";
 import { Inspector, seconds } from "./Inspector";
+import { ShortsPanel } from "./ShortsPanel";
 import { MoveList } from "./MoveList";
 import { pieceImage, pieceSetFor, pieceSetLabel } from "./pieces";
 import { PieceArtPicker } from "./PieceArtPicker";
@@ -73,6 +74,7 @@ import {
   type Project,
   type Square,
   type Style,
+  type Shorts,
 } from "./model";
 
 declare const EXAMPLE_GIF: string;
@@ -89,10 +91,69 @@ type CaptureWindow = {
   missedHeartbeats: number;
 };
 
-function example() {
-  const p = newFromPgn(
+function knightFork() {
+  return newFromPgn(
     '[Event "The knight fork"]\n[SetUp "1"]\n[FEN "4q1k1/5p1p/8/7N/8/8/5PPP/6K1 w - - 0 1"]\n\n1. Nf6+ Kh8 2. Nxe8 *',
   );
+}
+
+function timedPuzzle() {
+  const p = knightFork();
+  p.title = "Win the queen";
+  p.style = {
+    ...p.style,
+    light: "#f6f6f6",
+    dark: "#858585",
+    coordinates: false,
+    pieceSet: "Neo",
+    captionLayout: "bands",
+  };
+  const [start, fork, reply, capture] = p.nodes;
+  const question = "White to move. Can you win the queen?";
+  start.captions = { top: question, bottom: "", timing: "whole" };
+  fork.motion = {
+    ...newMotion("Flip"),
+    before: 0,
+    travel: 700,
+    shorts: {
+      countdown: 3,
+      question,
+      comet: true,
+      lines: true,
+      badge: "!",
+      revealMs: 1800,
+    },
+  };
+  fork.captions = {
+    top: "Nf6+  ·  A knight fork",
+    bottom: "One knight attacks the king and queen.",
+    timing: "landing",
+  };
+  reply.motion = { ...newMotion(), before: 90, travel: 360, after: 850 };
+  reply.captions = {
+    top: "The king has to move.",
+    bottom: "The queen is still under attack.",
+    timing: "whole",
+  };
+  capture.motion = {
+    ...newMotion("Soft landing"),
+    before: 100,
+    travel: 500,
+    after: 1600,
+    follow: "Capture sparks",
+    followDuration: 650,
+    shorts: { comet: true },
+  };
+  capture.captions = {
+    top: "Nxe8  ·  The queen falls",
+    bottom: "Look for checks with a second target.",
+    timing: "landing",
+  };
+  return p;
+}
+
+function example() {
+  const p = knightFork();
   const first = p.nodes[1];
   first.motion = {
     ...newMotion("Flip"),
@@ -780,6 +841,7 @@ function Editor() {
   function play(
     audition?: (typeof clips)[number],
     range?: ReturnType<typeof recordingRange>,
+    offset = 0,
   ) {
     if (!total) return;
     setSelected(null);
@@ -787,7 +849,7 @@ function Editor() {
     setTransport({
       from: audition?.start ?? range?.from ?? 0,
       to: audition?.end ?? range?.to ?? total,
-      at: audition?.start ?? range?.from ?? 0,
+      at: (audition?.start ?? range?.from ?? 0) + offset,
       epoch: playbackNow(),
       run: ++run.current,
       clipId: audition?.node.id,
@@ -1039,6 +1101,30 @@ function Editor() {
     project.title.replace(/[^\p{L}\p{N} -]/gu, "").trim() || "Chess Board";
   const updateProject = useStableAction(edit);
   const playSelected = useStableAction(() => play(clip));
+  const applyShorts = useStableAction(
+    (next: Shorts | undefined, mode: "full" | "move" | "still") => {
+      editNode((step) => {
+        if (next) step.motion.shorts = next;
+        else delete step.motion.shorts;
+      });
+      if (mode === "still" || !clip) return;
+      const updated = projectRef.current.nodes.find(
+        (step) => step.id === node.id,
+      );
+      if (!updated) return;
+      // Earlier clips haven't changed. Audition the new clip length immediately.
+      const latest = {
+        ...clip,
+        node: updated,
+        end: clip.start + clipDuration(updated),
+      };
+      play(
+        latest,
+        undefined,
+        mode === "full" ? 0 : phaseStart(updated, "During move"),
+      );
+    },
+  );
   const inspectOverlay = useStableAction((overlayId: string) => {
     setInspectedOverlay(overlayId);
     setTab("layer");
@@ -1194,6 +1280,26 @@ function Editor() {
       project.style.pieceSet === "Custom" ||
       project.style.blackPieceSet === "Custom",
   );
+  const shortsPanel =
+    transport &&
+    !transport.clipId &&
+    visibleNode.move &&
+    visibleNode.id !== node.id ? (
+      <button className="shorts-open" onClick={() => select(visibleNode.id)}>
+        ✦ Edit Shorts effects on {visibleNode.san}
+      </button>
+    ) : (
+      node.move && (
+        <ShortsPanel
+          node={node}
+          layout={project.style.captionLayout}
+          changeLayout={captionLayout}
+          apply={applyShorts}
+          replay={playSelected}
+          seek={previewMove}
+        />
+      )
+    );
   if (boardOnly)
     return (
       <main className="capture-stage board-only">
@@ -1445,6 +1551,17 @@ function Editor() {
               >
                 Load example
               </button>
+              <button
+                className="shorts-open"
+                onClick={() =>
+                  reset(
+                    timedPuzzle(),
+                    "Press Play sequence to watch the timed fork. Choose Nf6+ to edit the reveal.",
+                  )
+                }
+              >
+                Load timed puzzle
+              </button>
             </div>
           )}
           <p className="notice" role="status">
@@ -1562,7 +1679,20 @@ function Editor() {
                     ? "Click a move or scroll over the board to step through the game."
                     : "Play a move on the board or paste a PGN."}
                 </p>
-                <MoveList line={line} active={visibleNode} onSelect={select} />
+                <MoveList
+                  line={line}
+                  active={transport?.clipId ? node : visibleNode}
+                  onSelect={select}
+                />
+                {shortsPanel ||
+                  (line[1] && (
+                    <button
+                      className="shorts-open"
+                      onClick={() => select(line[1].id)}
+                    >
+                      ✦ Try Shorts effects on {line[1].san}
+                    </button>
+                  ))}
                 <button
                   disabled={!clips.length}
                   aria-expanded={rangeOpen}
@@ -1666,24 +1796,27 @@ function Editor() {
               </section>
             </>
           ) : (
-            <Inspector
-              project={project}
-              node={node}
-              edit={updateProject}
-              editNode={updateMove}
-              seek={previewMove}
-              report={setError}
-              inspectedOverlay={inspectedOverlay}
-              pickSquare={pickOverlaySquare}
-              changeCaption={updateCaption}
-              changeCaptionLayout={captionLayout}
-              rangeLookCount={savedRange?.clips.length ?? 0}
-              saveLook={saveLook}
-              applyLook={applyLook}
-              deleteLook={deleteLook}
-              copyMarks={copyMarks}
-              pasteMarks={pasteMarks}
-            />
+            <>
+              {shortsPanel}
+              <Inspector
+                project={project}
+                node={node}
+                edit={updateProject}
+                editNode={updateMove}
+                seek={previewMove}
+                report={setError}
+                inspectedOverlay={inspectedOverlay}
+                pickSquare={pickOverlaySquare}
+                changeCaption={updateCaption}
+                changeCaptionLayout={captionLayout}
+                rangeLookCount={savedRange?.clips.length ?? 0}
+                saveLook={saveLook}
+                applyLook={applyLook}
+                deleteLook={deleteLook}
+                copyMarks={copyMarks}
+                pasteMarks={pasteMarks}
+              />
+            </>
           )}
         </aside>
       </main>
